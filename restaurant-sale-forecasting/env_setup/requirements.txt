@@ -1,0 +1,20 @@
+# Base
+pandas
+numpy
+python-dotenv
+
+# Base de données
+sqlalchemy
+mysql-connector-python
+
+# Machine Learning
+scikit-learn
+xgboost
+joblib
+
+# Visualisation
+matplotlib
+plotly
+
+# (Optionnel) pour tester rapidement
+notebook

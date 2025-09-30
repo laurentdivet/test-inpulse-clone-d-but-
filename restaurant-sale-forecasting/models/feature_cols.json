@@ -1,0 +1,1 @@
+["id", "order_id", "source_system", "customer_id", "menu_item", "quantity", "is_fake", "day_of_week", "month", "year", "day_of_month", "is_weekend", "is_holiday", "temp", "humidity", "rain"]
