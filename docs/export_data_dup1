@@ -1,0 +1,126 @@
+@app.callback(
+    Output("download-data", "data"),
+    [Input("export-csv-btn", "n_clicks"),
+     Input("export-excel-btn", "n_clicks"),
+     Input("export-pdf-btn", "n_clicks"),
+     Input("export-png-btn", "n_clicks"),
+     Input("export-report-btn", "n_clicks")],
+    [State("language-selector", "value"),
+     State("data-table", "data"),
+     State("ca-vs-pred-graph", "figure")],
+    prevent_initial_call=True
+)
+def export_data(n_csv, n_excel, n_pdf, n_png, n_report, lang, table_data, fig_json):
+    df_display = pd.DataFrame(table_data)
+    today_str = datetime.today().strftime("%Y%m%d")
+    filename_base = f"dashboard_export_{lang}_{today_str}"
+
+    ctx = dash.callback_context
+    if not ctx.triggered:
+        return None
+
+    btn = ctx.triggered[0]["prop_id"].split(".")[0]
+
+    # === CSV
+    if btn == "export-csv-btn":
+        return dcc.send_data_frame(df_display.to_csv, f"{filename_base}.csv", index=False)
+
+    # === Excel
+    elif btn == "export-excel-btn":
+        return dcc.send_data_frame(df_display.to_excel, f"{filename_base}.xlsx", index=False)
+
+    # === PDF (graphique + tableau simple)
+    elif btn == "export-pdf-btn":
+        buffer = io.BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=A4)
+        elements = []
+
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle("TitleStyle", parent=styles["Title"], fontSize=18, textColor=colors.HexColor("#003366"), alignment=1)
+        subtitle_style = ParagraphStyle("SubtitleStyle", parent=styles["Normal"], fontSize=12, textColor=colors.grey, alignment=1)
+
+        elements.append(Paragraph(translations[lang]["title"], title_style))
+        elements.append(Paragraph(f"{translations[lang]['subtitle']}: {datetime.today().strftime('%d/%m/%Y')}", subtitle_style))
+        elements.append(Spacer(1, 20))
+
+        # Graphique unique
+        if fig_json:
+            import plotly.graph_objects as go
+            fig = go.Figure(fig_json)
+            img_bytes = pio.to_image(fig, format="png", width=700, height=400)
+            img_buffer = io.BytesIO(img_bytes)
+            elements.append(RLImage(img_buffer, width=450, height=250))
+            elements.append(Spacer(1, 20))
+
+        # Tableau
+        if not df_display.empty:
+            data = [list(df_display.columns)] + df_display.astype(str).values.tolist()
+            table = Table(data, repeatRows=1)
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#003366")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("GRID", (0, 0), (-1, -1), 0.25, colors.black),
+            ]))
+            elements.append(table)
+
+        doc.build(elements)
+        buffer.seek(0)
+        return dcc.send_bytes(buffer.getvalue, f"{filename_base}.pdf")
+
+    # === PNG (graphique seul)
+    elif btn == "export-png-btn":
+        if fig_json:
+            import plotly.graph_objects as go
+            fig = go.Figure(fig_json)
+            img_bytes = pio.to_image(fig, format="png", width=1000, height=600, scale=2)
+            return dcc.send_bytes(lambda x: x.write(img_bytes), f"{filename_base}.png")
+
+    # === Rapport PDF complet (multi-graphiques + tableau)
+    elif btn == "export-report-btn":
+        buffer = io.BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=A4)
+        elements = []
+
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle("TitleStyle", parent=styles["Title"], fontSize=18, textColor=colors.HexColor("#003366"), alignment=1)
+        subtitle_style = ParagraphStyle("SubtitleStyle", parent=styles["Normal"], fontSize=12, textColor=colors.grey, alignment=1)
+
+        elements.append(Paragraph("📑 Rapport Complet", title_style))
+        elements.append(Paragraph(f"Généré le {datetime.today().strftime('%d/%m/%Y')}", subtitle_style))
+        elements.append(Spacer(1, 20))
+
+        import plotly.graph_objects as go
+
+        # Graphique principal
+        if fig_json:
+            fig = go.Figure(fig_json)
+            img_bytes = pio.to_image(fig, format="png", width=700, height=400)
+            elements.append(RLImage(io.BytesIO(img_bytes), width=450, height=250))
+            elements.append(Spacer(1, 30))
+
+        # 🔹 Exemple de 2e graphique (tu pourras en ajouter d’autres)
+        if "gross_margin" in df_display.columns and "real_revenue" in df_display.columns:
+            fig2 = px.line(df_display, x=df_display.columns[0], y=["CA Réel", "Marge brute"] if "CA Réel" in df_display.columns else [])
+            img_bytes2 = pio.to_image(fig2, format="png", width=700, height=400)
+            elements.append(RLImage(io.BytesIO(img_bytes2), width=450, height=250))
+            elements.append(Spacer(1, 30))
+
+        # Tableau
+        if not df_display.empty:
+            data = [list(df_display.columns)] + df_display.astype(str).values.tolist()
+            table = Table(data, repeatRows=1)
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#003366")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("GRID", (0, 0), (-1, -1), 0.25, colors.black),
+            ]))
+            elements.append(table)
+
+        doc.build(elements)
+        buffer.seek(0)
+        return dcc.send_bytes(buffer.getvalue, f"{filename_base}_report.pdf")
+
+    return None

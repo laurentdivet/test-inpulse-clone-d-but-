@@ -1,20 +1,10 @@
-# Base
-pandas
-numpy
-python-dotenv
-
-# Base de données
+fastapi
+uvicorn
 sqlalchemy
-mysql-connector-python
-
-# Machine Learning
-scikit-learn
-xgboost
-joblib
-
-# Visualisation
-matplotlib
-plotly
-
-# (Optionnel) pour Jupyter si tu veux tester rapidement
-notebook
+pydantic-settings
+python-dotenv
+passlib[bcrypt]
+python-jose[cryptography]
+pandas
+openpyxl
+mysqlclient

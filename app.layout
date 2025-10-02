@@ -1,0 +1,9 @@
+# Boutons export
+html.Div([
+    html.Button("📥 Exporter en CSV", id="export-csv-btn", n_clicks=0),
+    html.Button("📥 Exporter en Excel", id="export-excel-btn", n_clicks=0),
+    html.Button("📥 Exporter en PDF", id="export-pdf-btn", n_clicks=0),
+    html.Button("📸 Exporter Graphique (PNG)", id="export-png-btn", n_clicks=0),
+    html.Button("📑 Exporter Rapport (PDF complet)", id="export-report-btn", n_clicks=0),
+    dcc.Download(id="download-data")
+], style={"margin-top": "20px", "display": "flex", "gap": "10px"}),
