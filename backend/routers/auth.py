@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
-router = APIRouter(prefix="/auth", tags=["auth"])
+router = APIRouter()
 
-@router.post("/login")
-def login():
-    return {"message": "Login endpoint"}
+@router.post("/seed-admin")
+def seed_admin():
+    return {"msg": "Admin seed route à implémenter"}
