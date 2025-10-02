@@ -1,6 +1,6 @@
 from sqlalchemy import Column, BigInteger, String, Float
 from sqlalchemy.orm import relationship
-from database import Base
+from db import Base
 
 class MenuItem(Base):
     __tablename__ = "menu_items"

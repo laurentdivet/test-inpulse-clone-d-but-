@@ -1,6 +1,6 @@
 from sqlalchemy import Column, BigInteger, ForeignKey, Integer, Float
 from sqlalchemy.orm import relationship
-from database import Base
+from db import Base
 
 class OrderItem(Base):
     __tablename__ = "order_items"

@@ -1,6 +1,6 @@
 from sqlalchemy import Column, BigInteger, Float, ForeignKey, DateTime
 from sqlalchemy.orm import relationship
-from database import Base
+from db import Base
 
 class Purchase(Base):
     __tablename__ = "purchases"

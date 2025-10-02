@@ -1,6 +1,6 @@
 from sqlalchemy import Column, BigInteger, ForeignKey, String, DateTime
 from sqlalchemy.orm import relationship
-from database import Base
+from db import Base
 from datetime import datetime
 
 class Order(Base):

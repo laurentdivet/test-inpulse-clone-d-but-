@@ -1,6 +1,6 @@
-from sqlalchemy import Column, String, BigInteger
+from sqlalchemy import Column, BigInteger, String
 from sqlalchemy.orm import relationship
-from database import Base
+from db import Base
 
 class Supplier(Base):
     __tablename__ = "suppliers"
@@ -12,4 +12,5 @@ class Supplier(Base):
 
     # Relations
     purchases = relationship("Purchase", back_populates="supplier")
-    supplier_orders = relationship("SupplierOrder", back_populates="supplier")  # ✅ inverse ici
+    supplier_orders = relationship("SupplierOrder", back_populates="supplier")
+    supplier_items = relationship("SupplierItem", back_populates="supplier")  # ✅ ajout

@@ -1,6 +1,6 @@
 from sqlalchemy import Column, BigInteger, String
 from sqlalchemy.orm import relationship
-from database import Base
+from db import Base
 
 class Customer(Base):
     __tablename__ = "customers"

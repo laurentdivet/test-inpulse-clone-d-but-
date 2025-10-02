@@ -1,6 +1,6 @@
 from sqlalchemy import Column, BigInteger, ForeignKey, DECIMAL
 from sqlalchemy.orm import relationship
-from database import Base
+from db import Base
 
 class Recipe(Base):
     __tablename__ = "recipes"
