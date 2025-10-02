@@ -196,6 +196,8 @@ backup_*/
 backups/
 old_backups/
 *.sql.gz
+D-lice-Go/
+*-backup/
 
 ############################################################
 ### Misc ###
