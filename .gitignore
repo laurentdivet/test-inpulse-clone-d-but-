@@ -1,28 +1,48 @@
+############################################################
 ### OS & IDE ###
+############################################################
 .DS_Store
+Thumbs.db
 *.code-workspace
-.idea
+.idea/
 *.iml
 .vscode/
-.idx
+*.swp
+*.swo
+*.idx
 
+############################################################
 ### Python ###
+############################################################
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
 *.egg-info/
 *.egg
+*.whl
 *.pem
+.mypy_cache/
+.pytest_cache/
+.tox/
+.coverage
+htmlcov/
 
 # Virtualenvs
 **/.venv/
 **/venv/
+env/
+ENV/
 
 # Jupyter
 *.ipynb_checkpoints
+.ipynb_checkpoints/
+*.ipynb~
+.notebooks/
 
-### Node / Frontend ###
+############################################################
+### Node / Frontend (React, Vite, Tailwind) ###
+############################################################
 node_modules/
 bower_components/
 dist/
@@ -30,6 +50,21 @@ build/
 coverage/
 lib-cov
 .grunt
+.yarn/
+.pnpm-debug.log
+.eslintcache
+.stylelintcache
+.npm/
+.npmrc
+
+# Vite / Webpack
+*.cache
+*.parcel-cache
+*.vite
+vite.config.ts.timestamp*
+vite.config.js.timestamp*
+
+# Build spécifiques
 public/main.js
 public/main.js.map
 public/main.js.LICENSE.txt
@@ -37,15 +72,23 @@ client/public/images/
 client/public/main.js
 client/public/main.js.map
 client/public/main.js.LICENSE.txt
+
+# Types
 *.d.ts
 !vite-env.d.ts
 
+############################################################
 ### Logs & runtime ###
+############################################################
 logs/
 *.log
-pids
+pids/
 *.pid
 *.seed
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
 test-image*
 data/
 data-node
@@ -54,42 +97,78 @@ meili_data/
 data.ms/*
 __azurite**
 __blobstorage__/**/*
+.cache/
+.tmp/
+*.sqlite3
 
+############################################################
 ### Config & secrets ###
-.env*
+############################################################
+.env
+.env.*
 my.secrets
-!**/.env.example
-!**/.env.test.example
+secrets.json
+secret.yaml
+secret.yml
 librechat.yaml
 librechat.yml
 config.local.ts
 config/translations/stores/*
 client/src/localization/languages/*_missing_keys.json
-owner.yml
-archive
-release/
 auth.json
+owner.yml
+archive/
+release/
 
+# Exceptions : garder des exemples
+!**/.env.example
+!**/.env.test.example
+
+############################################################
 ### Dataset ###
+############################################################
 dataset/*.csv
 dataset/*.xlsx
 dataset/*.sql
 dataset/*.dump
+dataset/*.parquet
+dataset/notebooks/*.ipynb
 !dataset/samples/*   # <-- garder quelques petits fichiers d'exemple
 
+############################################################
 ### Uploads ###
+############################################################
 uploads/
+media/
+storage/
+staticfiles/
 
+############################################################
 ### Docker ###
+############################################################
 docker-compose.override.yaml
 docker-compose.override.yml
+.docker/
+docker-data/
+*.tar
+*.img
+*.pid
+.dockerignore
 
-### Helm ###
+############################################################
+### Helm / Kubernetes ###
+############################################################
 helm/librechat/Chart.lock
 helm/**/charts/
 helm/**/.values.yaml
+*.kubeconfig
+.kube/
+kubernetes/
+*.helmignore
 
+############################################################
 ### AI assistants & tools ###
+############################################################
 .clineignore
 .cursor
 .aider*
@@ -101,14 +180,42 @@ helm/**/.values.yaml
 /.floobits
 .floo
 .flooignore
+/.vscode-server/
+__pycache__/aider*
 
+############################################################
+### Backup / Archives lourdes ###
+############################################################
+*.bundle
+*.tar.gz
+*.zip
+*.7z
+*.rar
+*.bak
+backup_*/
+backups/
+old_backups/
+*.sql.gz
+
+############################################################
 ### Misc ###
+############################################################
 cache.json
-owner.yml
 monospace.json
 junit.xml
 **/storageState.json
+*.crt
+*.key
+*.csr
+*.pem
+*.lock
+*.orig
+*.rej
+*.swp
+*.swo
 
-### Exceptions ###
+############################################################
+### Exceptions utiles ###
+############################################################
 !/client/src/components/Nav/SettingsTabs/Data/
 !/client/src/@types/i18next.d.ts
