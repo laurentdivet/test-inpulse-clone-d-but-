@@ -32,9 +32,10 @@ def get_db():
     finally:
         db.close()
 
-# ✅ Import des modèles pour que Base.metadata les connaisse
+# --- Import des modèles pour qu'ils soient bien enregistrés dans Base.metadata ---
 from models.suppliers import Supplier
 from models.supplier_orders import SupplierOrder
+from models.supplier_items import SupplierItem   # ✅ ajouté
 from models.purchase import Purchase
 from models.inventory import InventoryItem
 from models.menu_item import MenuItem
@@ -43,4 +44,4 @@ from models.order_items import OrderItem
 from models.orders import Order
 from models.ingredients import Ingredient
 from models.recipes import Recipe
-# from models.sales import Sale  # Décommente si tu veux réactiver la table sales
+# from models.sales import Sale  # à activer si tu veux la table sales

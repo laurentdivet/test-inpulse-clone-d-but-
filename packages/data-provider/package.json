@@ -1,10 +1,10 @@
 {
   "name": "librechat-data-provider",
   "version": "0.8.003",
-  "description": "data services for librechat apps",
+  "description": "Data services for LibreChat apps",
   "main": "dist/index.js",
   "module": "dist/index.es.js",
-  "types": "./dist/types/index.d.ts",
+  "types": "dist/types/index.d.ts",
   "exports": {
     ".": {
       "import": "./dist/index.es.js",
@@ -17,6 +17,9 @@
       "types": "./dist/types/react-query/index.d.ts"
     }
   },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "clean": "rimraf dist",
     "build": "npm run clean && rollup -c --silent --bundleConfigAsCjs",
@@ -25,8 +28,8 @@
     "test": "jest --coverage --watch",
     "test:ci": "jest --coverage --ci",
     "verify": "npm run test:ci",
-    "b:clean": "bun run rimraf dist",
-    "b:build": "bun run b:clean && bun run rollup -c --silent --bundleConfigAsCjs"
+    "b:clean": "rimraf dist",
+    "b:build": "npm run b:clean && rollup -c --silent --bundleConfigAsCjs"
   },
   "repository": {
     "type": "git",
