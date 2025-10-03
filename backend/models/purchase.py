@@ -1,14 +1,16 @@
-from sqlalchemy import Column, BigInteger, Float, ForeignKey, DateTime
+from sqlalchemy import Column, Integer, ForeignKey, DateTime, Float
 from sqlalchemy.orm import relationship
 from db import Base
+from datetime import datetime
+
 
 class Purchase(Base):
     __tablename__ = "purchases"
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
-    supplier_id = Column(BigInteger, ForeignKey("suppliers.id"), nullable=False)
-    amount = Column(Float, nullable=False)  # montant de l’achat
-    created_at = Column(DateTime, nullable=True)  # optionnel : date d'achat
+    id = Column(Integer, primary_key=True, index=True)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
+    purchase_date = Column(DateTime, nullable=False, default=datetime.utcnow)
+    amount = Column(Float, nullable=False)
 
-    # Relations
+    # ✅ Relation vers Supplier
     supplier = relationship("Supplier", back_populates="purchases")

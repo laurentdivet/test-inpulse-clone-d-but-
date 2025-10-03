@@ -1,13 +1,15 @@
-from sqlalchemy import Column, BigInteger, String
+from sqlalchemy import Column, Integer, String
 from sqlalchemy.orm import relationship
 from db import Base
+
 
 class Customer(Base):
     __tablename__ = "customers"
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(255), nullable=False)
-    email = Column(String(255), unique=True, nullable=False)
+    email = Column(String(255), unique=True)
+    phone = Column(String(50))
 
-    # Relations
+    # Relation vers les commandes
     orders = relationship("Order", back_populates="customer")

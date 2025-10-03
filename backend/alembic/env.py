@@ -1,70 +1,66 @@
-import os
-import sys
 from logging.config import fileConfig
+import os, sys
 
 from alembic import context
-from sqlalchemy import pool
+from sqlalchemy import engine_from_config, pool
 
-# --- Import du projet ---
-# On ajoute le chemin parent pour trouver db.py et models/
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+# --- Import projet ---
+BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+sys.path.append(BASE_DIR)
 
-from db import Base, engine  # ⚡ Import depuis db.py
+from db import Base
 
-# --- Config Alembic ---
+# Imports explicites des modèles pour qu'Alembic les détecte
+import models.suppliers
+import models.supplier_orders
+import models.supplier_items
+import models.purchase
+import models.inventory
+import models.menu_item
+import models.customer
+import models.order_items
+import models.orders
+import models.ingredients
+import models.recipes
+import models.recipe_ingredients  # ⚡ à ne pas oublier si tu l’as
+
+# --- Configuration Alembic ---
 config = context.config
 
-# Logging
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Metadata : c’est ici qu’Alembic lit les modèles
+# C’est ce que Alembic utilise pour comparer modèles <-> BDD
 target_metadata = Base.metadata
 
 
-# --- Filtre pour ignorer certaines tables ---
-def include_object(object, name, type_, reflected, compare_to):
-    # Exclure certaines tables héritées ou inutiles
-    excluded_tables = [
-        "clients", "menus", "sales_fact", "weather_fact"
-    ]
-    if type_ == "table" and (
-        name.startswith("osp")
-        or name.startswith("ti_")
-        or name in excluded_tables
-    ):
-        return False
-    return True
-
-
-def run_migrations_online() -> None:
-    """Run migrations in 'online' mode."""
-    with engine.connect() as connection:
-        context.configure(
-            connection=connection,
-            target_metadata=target_metadata,
-            include_object=include_object,
-            compare_type=True,
-        )
-
-        with context.begin_transaction():
-            context.run_migrations()
-
-
-def run_migrations_offline() -> None:
-    """Run migrations in 'offline' mode."""
-    url = str(engine.url)
+def run_migrations_offline():
+    """Exécuter les migrations en mode 'offline'."""
+    url = config.get_main_option("sqlalchemy.url")
     context.configure(
         url=url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
-        include_object=include_object,
-        compare_type=True,
     )
 
     with context.begin_transaction():
         context.run_migrations()
+
+
+def run_migrations_online():
+    """Exécuter les migrations en mode 'online'."""
+    connectable = engine_from_config(
+        config.get_section(config.config_ini_section),
+        prefix="sqlalchemy.",
+        poolclass=pool.NullPool,
+    )
+
+    with connectable.connect() as connection:
+        context.configure(connection=connection, target_metadata=target_metadata)
+
+        with context.begin_transaction():
+            context.run_migrations()
 
 
 if context.is_offline_mode():

@@ -1,7 +1,18 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+from db import SessionLocal
+from models import User
 
 router = APIRouter()
 
-@router.post("/seed-admin")
-def seed_admin():
-    return {"msg": "Admin seed route à implémenter"}
+# Dépendance DB
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+@router.get("/")
+def list_users(db: Session = Depends(get_db)):
+    return db.query(User).all()

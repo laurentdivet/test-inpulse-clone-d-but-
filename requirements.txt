@@ -1,10 +1,25 @@
-fastapi
-uvicorn
-sqlalchemy
-pydantic-settings
-python-dotenv
-passlib[bcrypt]
-python-jose[cryptography]
-pandas
-openpyxl
-mysqlclient
+# --- Web framework ---
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+gunicorn==23.0.0
+
+# --- ORM & Database ---
+SQLAlchemy==2.0.36
+alembic==1.14.0
+pymysql==1.1.2
+mysql-connector-python==9.0.0
+
+# --- Data science / manipulation ---
+pandas==2.2.3
+numpy==2.1.1
+scikit-learn==1.5.2
+xgboost==2.1.1
+
+# --- Dash / visualisation ---
+dash==2.18.1
+plotly==5.24.1
+
+# --- Utils ---
+python-dotenv==1.0.1
+email-validator==2.2.0
+requests==2.32.3

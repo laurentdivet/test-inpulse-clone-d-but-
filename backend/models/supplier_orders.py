@@ -1,15 +1,17 @@
-from sqlalchemy import Column, BigInteger, ForeignKey, Float, DateTime
+from sqlalchemy import Column, Integer, Float, ForeignKey, DateTime
 from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
 from db import Base
-from datetime import datetime
+
 
 class SupplierOrder(Base):
     __tablename__ = "supplier_orders"
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
-    supplier_id = Column(BigInteger, ForeignKey("suppliers.id"), nullable=False)
+    id = Column(Integer, primary_key=True, index=True)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
     total_amount = Column(Float, nullable=False)
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    created_at = Column(DateTime, server_default=func.now())
+    order_date = Column(DateTime, server_default=func.now())
 
-    # Relations
+    # ✅ Relation vers Supplier
     supplier = relationship("Supplier", back_populates="supplier_orders")

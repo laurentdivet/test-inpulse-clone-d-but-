@@ -1,22 +1,17 @@
 import os
-from sqlalchemy.orm import sessionmaker
 from sqlalchemy.sql import func
-from database import Base, engine, SessionLocal
+from db import Base, engine, SessionLocal
 from models import (
     Supplier, MenuItem, Customer, InventoryItem,
     Purchase, Ingredient, Recipe, SupplierOrder,
-    Order, OrderItem
+    Order, OrderItem, SupplierItem, RecipeIngredient
 )
 
-# === Création des tables si elles n'existent pas ===
 Base.metadata.create_all(engine)
-
-# Session
 session = SessionLocal()
 
-# === Fonction utilitaire ===
+# === Utilitaire idempotent ===
 def get_or_create(session, model, defaults=None, **kwargs):
-    """Crée un enregistrement si non existant (idempotent)."""
     instance = session.query(model).filter_by(**kwargs).first()
     if instance:
         return instance, False
@@ -69,15 +64,35 @@ def seed_inventory():
         {"name": "Mozzarella Bufala", "ean": "9876543210987", "unit": "kg", "unit_price": 8.0},
         {"name": "Saumon Label Rouge", "ean": "1122334455667", "unit": "kg", "unit_price": 20.0},
     ]
+    objs = []
     for data in inventory_data:
         inv, created = get_or_create(session, InventoryItem, **data)
         print(f"{'✅ Ajouté' if created else '↔️ Déjà présent'} : {inv.name}")
-    return session.query(InventoryItem).all()
+        objs.append(inv)
+    return objs
+
+def seed_supplier_items(suppliers, inventory_items):
+    mapping = [
+        {"supplier_name": "Maraîcher Paris", "item_name": "Tomate Roma", "price": 2.0},
+        {"supplier_name": "Maraîcher Paris", "item_name": "Mozzarella Bufala", "price": 7.5},
+        {"supplier_name": "Boucherie Rungis", "item_name": "Saumon Label Rouge", "price": 18.0},
+    ]
+    for data in mapping:
+        supplier = next((s for s in suppliers if s.name == data["supplier_name"]), None)
+        item = next((i for i in inventory_items if i.name == data["item_name"]), None)
+        if supplier and item:
+            existing = session.query(SupplierItem).filter_by(
+                supplier_id=supplier.id, inventory_item_id=item.id
+            ).first()
+            if not existing:
+                si = SupplierItem(supplier_id=supplier.id, inventory_item_id=item.id, price=data["price"])
+                session.add(si)
+                session.commit()
+                print(f"🔗 {supplier.name} fournit {item.name} à {data['price']} €")
+            else:
+                print(f"↔️ Déjà lié : {supplier.name} -> {item.name}")
 
 def seed_purchases(suppliers):
-    if not suppliers:
-        print("⚠️ Aucun fournisseur trouvé pour créer des achats.")
-        return
     purchases_data = [
         {"supplier_id": suppliers[0].id, "amount": 500.0},
         {"supplier_id": suppliers[0].id, "amount": 250.0},
@@ -93,9 +108,6 @@ def seed_purchases(suppliers):
             print(f"↔️ Achat déjà présent : {purchase.supplier.name} - {purchase.amount} €")
 
 def seed_supplier_orders(suppliers):
-    if not suppliers:
-        print("⚠️ Aucun fournisseur trouvé pour créer des commandes fournisseurs.")
-        return
     orders_data = [
         {"supplier_name": "Boucherie Rungis", "total_amount": 1000.0},
         {"supplier_name": "Poissonnerie Bretagne", "total_amount": 750.0},
@@ -117,127 +129,86 @@ def seed_supplier_orders(suppliers):
 
 def seed_ingredients():
     ingredients_data = [
-        {"name": "Tomate", "unit": "kg", "unit_cost": 2.5},
-        {"name": "Mozzarella", "unit": "kg", "unit_cost": 8.0},
-        {"name": "Basilic", "unit": "g", "unit_cost": 0.05},
-        {"name": "Saumon", "unit": "kg", "unit_cost": 20.0},
-        {"name": "Riz", "unit": "kg", "unit_cost": 1.8},
-        {"name": "Avocat", "unit": "pièce", "unit_cost": 1.2},
-        {"name": "Mascarpone", "unit": "kg", "unit_cost": 6.0},
-        {"name": "Oeuf", "unit": "pièce", "unit_cost": 0.3},
-        {"name": "Café", "unit": "cl", "unit_cost": 0.05},
-        {"name": "Biscuits", "unit": "pièce", "unit_cost": 0.2},
+        {"name": "Tomate", "unit": "kg", "cost": 2.5},
+        {"name": "Mozzarella", "unit": "kg", "cost": 8.0},
+        {"name": "Basilic", "unit": "g", "cost": 0.05},
+        {"name": "Saumon", "unit": "kg", "cost": 20.0},
+        {"name": "Riz", "unit": "kg", "cost": 1.8},
+        {"name": "Avocat", "unit": "pièce", "cost": 1.2},
+        {"name": "Mascarpone", "unit": "kg", "cost": 6.0},
+        {"name": "Oeuf", "unit": "pièce", "cost": 0.3},
+        {"name": "Café", "unit": "cl", "cost": 0.05},
+        {"name": "Biscuits", "unit": "pièce", "cost": 0.2},
     ]
-    created_objs = []
+    objs = []
     for data in ingredients_data:
         ingr, created = get_or_create(session, Ingredient, **data)
         print(f"{'✅ Ajouté' if created else '↔️ Déjà présent'} : ingrédient {ingr.name}")
-        created_objs.append(ingr)
-    return created_objs
+        objs.append(ingr)
+    return objs
 
 def seed_recipes(menu_items, ingredients):
-    recipes_to_seed = {
-        "Pizza Margherita": [
-            {"ingredient": "Tomate", "quantity": 0.2},
-            {"ingredient": "Mozzarella", "quantity": 0.1},
-            {"ingredient": "Basilic", "quantity": 0.005},
-        ],
-        "Poke Bowl Saumon": [
-            {"ingredient": "Saumon", "quantity": 0.15},
-            {"ingredient": "Riz", "quantity": 0.2},
-            {"ingredient": "Avocat", "quantity": 1},
-        ],
-        "Tiramisu": [
-            {"ingredient": "Mascarpone", "quantity": 0.25},
-            {"ingredient": "Oeuf", "quantity": 2},
-            {"ingredient": "Café", "quantity": 10},
-            {"ingredient": "Biscuits", "quantity": 4},
-        ]
+    mapping = {
+        "Pizza Margherita": [("Tomate", 0.2), ("Mozzarella", 0.1), ("Basilic", 0.005)],
+        "Poke Bowl Saumon": [("Saumon", 0.15), ("Riz", 0.2), ("Avocat", 1)],
+        "Tiramisu": [("Mascarpone", 0.25), ("Oeuf", 2), ("Café", 10), ("Biscuits", 4)]
     }
-    for menu_name, recipe_data in recipes_to_seed.items():
+
+    for menu_name, recipe_data in mapping.items():
         menu_item = next((m for m in menu_items if m.name == menu_name), None)
         if not menu_item:
             continue
-        for r in recipe_data:
-            ingr = next((i for i in ingredients if i.name == r["ingredient"]), None)
-            if not ingr:
-                continue
-            instance = session.query(Recipe).filter_by(
-                menu_item_id=menu_item.id,
-                ingredient_id=ingr.id
-            ).first()
-            if not instance:
-                recipe = Recipe(menu_item_id=menu_item.id, ingredient_id=ingr.id, quantity=r["quantity"])
-                session.add(recipe)
-                session.commit()
-                print(f"📝 Recette ajoutée : {menu_item.name} -> {ingr.name} ({r['quantity']} {ingr.unit})")
+
+        # ✅ Création (ou récupération) de la recette
+        recipe, _ = get_or_create(session, Recipe, name=f"Recette {menu_name}")
+
+        # ✅ Lier le menu_item à la recette
+        if menu_item.recipe_id != recipe.id:
+            menu_item.recipe_id = recipe.id
+            session.commit()
+
+        # ✅ Ajouter les ingrédients de la recette
+        for ing_name, qty in recipe_data:
+            ingr = next((i for i in ingredients if i.name == ing_name), None)
+            if ingr:
+                existing = session.query(RecipeIngredient).filter_by(
+                    recipe_id=recipe.id, ingredient_id=ingr.id
+                ).first()
+                if not existing:
+                    ri = RecipeIngredient(recipe_id=recipe.id, ingredient_id=ingr.id, quantity=qty)
+                    session.add(ri)
+                    session.commit()
+                    print(f"📝 Recette ajoutée : {menu_name} -> {ingr.name} ({qty} {ingr.unit})")
+
 
 def seed_orders(customers, menu_items):
-    """Exemple de commandes clients"""
-    if not customers or not menu_items:
-        return
     jean = next((c for c in customers if c.name == "Jean Dupont"), None)
     pizza = next((m for m in menu_items if m.name == "Pizza Margherita"), None)
     tiramisu = next((m for m in menu_items if m.name == "Tiramisu"), None)
-
     if jean and pizza and tiramisu:
-        order = Order(customer_id=jean.id, status="completed")
-        session.add(order)
-        session.commit()
+        order, created = get_or_create(session, Order, customer_id=jean.id, total_amount=31.0)
+        if created:
+            oi1 = OrderItem(order_id=order.id, menu_item_id=pizza.id, quantity=2, total_price=25.0)
+            oi2 = OrderItem(order_id=order.id, menu_item_id=tiramisu.id, quantity=1, total_price=6.0)
+            session.add_all([oi1, oi2])
+            session.commit()
+            print(f"🛒 Commande ajoutée pour {jean.name} : 2x {pizza.name}, 1x {tiramisu.name}")
+        else:
+            print(f"↔️ Commande déjà présente pour {jean.name}")
 
-        oi1 = OrderItem(order_id=order.id, menu_item_id=pizza.id, quantity=2, total_price=25.0)
-        oi2 = OrderItem(order_id=order.id, menu_item_id=tiramisu.id, quantity=1, total_price=6.0)
-
-        session.add_all([oi1, oi2])
-        session.commit()
-        print(f"🛒 Commande ajoutée pour {jean.name} : 2x {pizza.name}, 1x {tiramisu.name}")
-
-# === Mini-dashboard ===
+# === Dashboard simplifié ===
 def print_dashboard():
     print("\n📊 Vérification des données en base...")
-
-    # Ventes clients (détail)
-    results = (
+    ventes = (
         session.query(Customer.name, MenuItem.name, OrderItem.quantity, OrderItem.total_price)
         .join(Order, Order.customer_id == Customer.id)
         .join(OrderItem, OrderItem.order_id == Order.id)
         .join(MenuItem, MenuItem.id == OrderItem.menu_item_id)
         .all()
     )
-    print("\n=== Ventes clients (détail) ===")
-    for cust_name, menu_item, qty, total in results:
+    print("\n=== Ventes clients ===")
+    for cust_name, menu_item, qty, total in ventes:
         print(f" - {cust_name} a commandé {qty} x {menu_item} = {total:.2f} €")
-
-    # Résumé des ventes par plat
-    results = (
-        session.query(
-            MenuItem.name,
-            func.sum(OrderItem.quantity).label("total_qty"),
-            func.sum(OrderItem.total_price).label("total_sales")
-        )
-        .join(OrderItem, OrderItem.menu_item_id == MenuItem.id)
-        .group_by(MenuItem.name)
-        .all()
-    )
-    print("\n=== Ventes clients (résumé par plat) ===")
-    for menu_item, total_qty, total_sales in results:
-        print(f" - {menu_item} : {int(total_qty)} vendus | {total_sales:.2f} € CA")
-
-    # Fournisseurs & achats
-    results = (
-        session.query(Supplier.name, Purchase.amount)
-        .join(Purchase, Supplier.id == Purchase.supplier_id)
-        .all()
-    )
-    print("\n=== Fournisseurs & Achats ===")
-    for supplier_name, amount in results:
-        print(f" - {supplier_name} : {amount} €")
-
-    # Commandes fournisseurs
-    results = session.query(SupplierOrder).all()
-    print("\n=== Commandes Fournisseurs ===")
-    for order in results:
-        print(f" - {order.supplier.name} : {order.total_amount} € le {order.created_at}")
 
 # === Main ===
 if __name__ == "__main__":
@@ -246,12 +217,13 @@ if __name__ == "__main__":
     suppliers = seed_suppliers()
     menu_items = seed_menu_items()
     customers = seed_customers()
-    seed_inventory()
+    inventory_items = seed_inventory()
+    seed_supplier_items(suppliers, inventory_items)
     seed_purchases(suppliers)
     seed_supplier_orders(suppliers)
     ingredients = seed_ingredients()
     seed_recipes(menu_items, ingredients)
-    seed_orders(customers, menu_items)  # ✅ nouvelle seed commandes clients
+    seed_orders(customers, menu_items)
 
     print_dashboard()
     print("\n🎉 Seeds terminés sans doublons !")

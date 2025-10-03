@@ -1,0 +1,33 @@
+def seed_supplier_items(suppliers, inventory_items):
+    if not suppliers or not inventory_items:
+        print("⚠️ Pas de fournisseurs ou d’inventaire pour créer SupplierItems.")
+        return
+
+    # Exemple d'association fournisseur -> produits
+    mapping = [
+        {"supplier_name": "Maraîcher Paris", "item_name": "Tomate Roma", "price": 2.0},
+        {"supplier_name": "Maraîcher Paris", "item_name": "Mozzarella Bufala", "price": 7.5},
+        {"supplier_name": "Boucherie Rungis", "item_name": "Saumon Label Rouge", "price": 18.0},
+    ]
+
+    for data in mapping:
+        supplier = next((s for s in suppliers if s.name == data["supplier_name"]), None)
+        inventory_item = next((i for i in inventory_items if i.name == data["item_name"]), None)
+
+        if supplier and inventory_item:
+            existing = session.query(SupplierItem).filter_by(
+                supplier_id=supplier.id,
+                inventory_item_id=inventory_item.id
+            ).first()
+
+            if not existing:
+                si = SupplierItem(
+                    supplier_id=supplier.id,
+                    inventory_item_id=inventory_item.id,
+                    price=data["price"]
+                )
+                session.add(si)
+                session.commit()
+                print(f"🔗 Lien ajouté : {supplier.name} fournit {inventory_item.name} à {data['price']} €")
+            else:
+                print(f"↔️ Lien déjà existant : {supplier.name} -> {inventory_item.name}")

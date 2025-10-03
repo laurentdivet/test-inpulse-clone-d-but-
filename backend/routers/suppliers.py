@@ -1,11 +1,17 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from backend.db.database import get_db
-from backend.services.suppliers_service import list_suppliers
+from db import SessionLocal
+from models import Supplier
 
 router = APIRouter()
 
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
 @router.get("/")
-def get_suppliers(db: Session = Depends(get_db)):
-    """Retourne la liste des fournisseurs"""
-    return list_suppliers(db)
+def list_suppliers(db: Session = Depends(get_db)):
+    return db.query(Supplier).all()

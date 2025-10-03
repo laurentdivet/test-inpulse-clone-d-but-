@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from backend.services.forecasting import forecast_sales
+from services.forecasting import forecast_sales   # ✅ chemin relatif
 
 router = APIRouter()
 

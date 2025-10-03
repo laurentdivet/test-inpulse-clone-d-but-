@@ -1,5 +1,6 @@
 from .suppliers import Supplier
 from .supplier_orders import SupplierOrder
+from .supplier_items import SupplierItem
 from .purchase import Purchase
 from .inventory import InventoryItem
 from .menu_item import MenuItem
@@ -8,4 +9,24 @@ from .order_items import OrderItem
 from .orders import Order
 from .ingredients import Ingredient
 from .recipes import Recipe
-# from .sales import Sale   # ✅ si tu veux utiliser la table sales
+from .recipe_ingredients import RecipeIngredient   # ✅ ajout
+from .sales import Sale
+from .user import User
+
+# Optionnel : pour éviter les warnings d'import non utilisé
+__all__ = [
+    "Supplier",
+    "SupplierOrder",
+    "SupplierItem",
+    "Purchase",
+    "InventoryItem",
+    "MenuItem",
+    "Customer",
+    "OrderItem",
+    "Order",
+    "Ingredient",
+    "Recipe",
+    "RecipeIngredient",   # ✅ ajouté ici aussi
+    "Sale",
+    "User",
+]

@@ -1,10 +1,10 @@
-from sqlalchemy import Column, Integer, Float, DateTime, String
+from sqlalchemy import Column, Integer, ForeignKey, DateTime, Float
 from db import Base
 
 class Sale(Base):
     __tablename__ = "sales"
+
     id = Column(Integer, primary_key=True, index=True)
-    menu_item = Column(String(255), nullable=False)
-    quantity = Column(Integer, nullable=False)
-    total = Column(Float, nullable=False)
-    order_date = Column(DateTime, nullable=False)
+    order_id = Column(Integer, ForeignKey("orders.id"), nullable=False)
+    sale_date = Column(DateTime, nullable=False)
+    revenue = Column(Float, nullable=False)

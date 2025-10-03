@@ -3,14 +3,20 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
-# DB
-from backend.db.database import init_db
+# DB init
+from db import Base, engine
 
 # Routers
-from backend.routers import auth, sales, suppliers, forecast, dashboard
+from routers import auth, sales, suppliers, forecast, dashboard, admin
 
-# Charger variables d'environnement
+app.include_router(admin.router, prefix="/admin", tags=["Admin"])
+
+
+# Charger les variables d'environnement (.env)
 load_dotenv()
+
+# Création des tables si elles n’existent pas
+Base.metadata.create_all(bind=engine)
 
 # App FastAPI
 app = FastAPI(
@@ -22,13 +28,13 @@ app = FastAPI(
 # Middleware CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # TODO: restreindre en prod
+    allow_origins=["*"],  # ⚠️ À restreindre en production
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Include routers
+# Inclusion des routers
 app.include_router(auth.router, prefix="/auth", tags=["Auth"])
 app.include_router(sales.router, prefix="/sales", tags=["Sales"])
 app.include_router(suppliers.router, prefix="/suppliers", tags=["Suppliers"])
@@ -38,13 +44,10 @@ app.include_router(dashboard.router, prefix="/dashboard", tags=["Dashboard"])
 # Events
 @app.on_event("startup")
 async def startup_event():
-    """Init DB + jobs"""
-    init_db()
     print("✅ Application démarrée et DB initialisée.")
 
 @app.on_event("shutdown")
 async def shutdown_event():
-    """Nettoyage si besoin"""
     print("🛑 Application arrêtée.")
 
 # Healthcheck
@@ -62,4 +65,4 @@ async def status():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("backend.main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
