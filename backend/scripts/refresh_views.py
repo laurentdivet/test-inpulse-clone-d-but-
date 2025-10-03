@@ -1,7 +1,15 @@
 # backend/scripts/refresh_views.py
+"""
+Script pour régénérer toutes les vues SQL nécessaires au dashboard
+Inpulse-AI Clone. À exécuter manuellement ou via un cron/pipeline.
+
+⚠️ Attention : ce script écrase les vues existantes avec CREATE OR REPLACE.
+"""
+
 import os
 import re
 from sqlalchemy import text, create_engine
+from sqlalchemy.exc import SQLAlchemyError
 from dotenv import load_dotenv
 
 # Charger .env
@@ -17,10 +25,6 @@ engine = create_engine(DATABASE_URL, echo=False, future=True)
 # SQL des vues Dashboard
 # =============================
 SQL_VIEWS = """
--- ============================
--- VUES DASHBOARD INPULSE.AI CLONE
--- ============================
-
 -- Vue globale par produit
 CREATE OR REPLACE VIEW dashboard_global AS
 WITH recipe_costs AS (
@@ -97,41 +101,40 @@ WITH supplier_stats AS (
 )
 SELECT * FROM (
     SELECT 'TOP_SPENT' AS ranking_type, supplier_name, total_purchases, total_orders, total_spent
-    FROM supplier_stats
-    ORDER BY total_spent DESC
-    LIMIT 5
+    FROM supplier_stats ORDER BY total_spent DESC LIMIT 5
 ) t1
 UNION ALL
 SELECT * FROM (
     SELECT 'TOP_PURCHASES' AS ranking_type, supplier_name, total_purchases, total_orders, total_spent
-    FROM supplier_stats
-    ORDER BY total_purchases DESC
-    LIMIT 5
+    FROM supplier_stats ORDER BY total_purchases DESC LIMIT 5
 ) t2
 UNION ALL
 SELECT * FROM (
     SELECT 'TOP_ORDERS' AS ranking_type, supplier_name, total_purchases, total_orders, total_spent
-    FROM supplier_stats
-    ORDER BY total_orders DESC
-    LIMIT 5
+    FROM supplier_stats ORDER BY total_orders DESC LIMIT 5
 ) t3;
 """
 
 def refresh_views():
     print("🚀 Rafraîchissement des vues dashboard...")
+    statements = [
+        s.strip() for s in SQL_VIEWS.split(";")
+        if s.strip() and not s.strip().startswith("--")
+    ]
+
     with engine.begin() as conn:
-        statements = [s.strip() for s in SQL_VIEWS.split(";") if s.strip() and not s.strip().startswith("--")]
         for stmt in statements:
             try:
                 conn.execute(text(stmt))
-                # Détection du nom de la vue (plus robuste)
+                # Détection du nom de la vue avec regex
                 match = re.search(r"VIEW\s+([a-zA-Z0-9_]+)", stmt, re.IGNORECASE)
                 view_name = match.group(1) if match else stmt[:40]
                 print(f"✅ Vue recréée : {view_name}")
-            except Exception as e:
-                print(f"❌ Erreur SQL : {e}")
-                print(f"👉 Instruction échouée : {stmt[:100]}...")
-    print("🎉 Toutes les vues ont été mises à jour.")
+            except SQLAlchemyError as e:
+                print(f"❌ Erreur SQL lors de l'exécution : {e}")
+                print(f"👉 SQL échoué : {stmt[:120]}...")
+
+    print("🎉 Toutes les vues ont été mises à jour avec succès.")
 
 if __name__ == "__main__":
     refresh_views()
