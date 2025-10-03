@@ -2,14 +2,20 @@
 import os
 from sqlalchemy import text, create_engine
 from dotenv import load_dotenv
+import re
 
 # Charger .env
 load_dotenv()
 
-DATABASE_URL = os.getenv("DATABASE_URL", "mysql+pymysql://inpulse_app:SuperMotDePasse123!@localhost:3306/inpulse")
-engine = create_engine(DATABASE_URL)
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "mysql+pymysql://inpulse_app:SuperMotDePasse123!@localhost:3306/inpulse"
+)
+engine = create_engine(DATABASE_URL, echo=False, future=True)
 
-# SQL des vues
+# =============================
+# SQL des vues Dashboard
+# =============================
 SQL_VIEWS = """
 -- ============================
 -- VUES DASHBOARD INPULSE.AI CLONE
@@ -38,7 +44,6 @@ LEFT JOIN recipes r ON m.recipe_id = r.id
 LEFT JOIN recipe_costs rc ON r.id = rc.recipe_id
 GROUP BY m.id, m.name, rc.total_cost;
 
-
 -- Vue Totaux globaux
 CREATE OR REPLACE VIEW dashboard_totals AS
 SELECT 
@@ -46,7 +51,6 @@ SELECT
     SUM(gross_margin) AS total_margin,
     ROUND(SUM(gross_margin)/NULLIF(SUM(real_revenue),0)*100,2) AS margin_rate
 FROM dashboard_global;
-
 
 -- Top 5 Produits (CA + marge)
 CREATE OR REPLACE VIEW dashboard_products_top5 AS
@@ -76,7 +80,6 @@ SELECT * FROM (
     ORDER BY gross_margin DESC
     LIMIT 5
 ) t2;
-
 
 -- Top 5 Fournisseurs (achats + commandes)
 CREATE OR REPLACE VIEW dashboard_suppliers_top5 AS
@@ -115,12 +118,21 @@ SELECT * FROM (
 """
 
 def refresh_views():
+    print("🚀 Rafraîchissement des vues dashboard...")
     with engine.begin() as conn:
         for statement in SQL_VIEWS.split(";"):
             stmt = statement.strip()
-            if stmt:
-                conn.execute(text(stmt))
-    print("✅ Vues dashboard recréées avec succès.")
+            if stmt and not stmt.startswith("--"):
+                try:
+                    conn.execute(text(stmt))
+                    # Récupération du nom de la vue avec une regex
+                    match = re.search(r"VIEW\s+([a-zA-Z0-9_]+)", stmt, re.IGNORECASE)
+                    view_name = match.group(1) if match else stmt[:30]
+                    print(f"✅ Vue recréée : {view_name}")
+                except Exception as e:
+                    print(f"❌ Erreur SQL : {e}")
+                    print(f"👉 Instruction : {stmt[:100]}...")
+    print("🎉 Toutes les vues ont été mises à jour.")
 
 if __name__ == "__main__":
     refresh_views()

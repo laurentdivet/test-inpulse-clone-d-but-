@@ -1,19 +1,25 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-from sqlalchemy import text, create_engine
+# backend/routers/admin.py
 import os
+from fastapi import APIRouter, HTTPException
+from sqlalchemy import text, create_engine
 from dotenv import load_dotenv
 
-from db import SessionLocal
-
-router = APIRouter()
-
-# Charger .env
+# Charger les variables d’environnement
 load_dotenv()
-DATABASE_URL = os.getenv("DATABASE_URL")
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "mysql+pymysql://inpulse_app:SuperMotDePasse123!@localhost:3306/inpulse"
+)
 engine = create_engine(DATABASE_URL)
 
-# SQL des vues (on reprend le contenu de refresh_views.py)
+router = APIRouter(
+    prefix="/admin",
+    tags=["Admin"]
+)
+
+# ===========================
+# SQL DES VUES DASHBOARD
+# ===========================
 SQL_VIEWS = """
 -- Vue globale
 CREATE OR REPLACE VIEW dashboard_global AS
@@ -111,14 +117,25 @@ SELECT * FROM (
 ) t3;
 """
 
+# ===========================
+# ROUTES ADMIN
+# ===========================
+@router.get("/health")
+def health():
+    """Vérifie que le service admin est actif"""
+    return {"status": "ok", "service": "admin"}
+
 @router.post("/refresh-views")
 def refresh_views():
     """
     Recrée toutes les vues du dashboard (admin only).
     """
-    with engine.begin() as conn:
-        for statement in SQL_VIEWS.split(";"):
-            stmt = statement.strip()
-            if stmt:
-                conn.execute(text(stmt))
-    return {"status": "ok", "message": "✅ Vues recréées avec succès"}
+    try:
+        with engine.begin() as conn:
+            for statement in SQL_VIEWS.split(";"):
+                stmt = statement.strip()
+                if stmt:
+                    conn.execute(text(stmt))
+        return {"status": "ok", "message": "✅ Vues recréées avec succès"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

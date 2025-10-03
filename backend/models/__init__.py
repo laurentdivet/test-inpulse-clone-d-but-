@@ -12,6 +12,7 @@ from .recipes import Recipe
 from .recipe_ingredients import RecipeIngredient   # ✅ ajout
 from .sales import Sale
 from .user import User
+from .sales_forecast import SalesForecast
 
 # Optionnel : pour éviter les warnings d'import non utilisé
 __all__ = [
@@ -29,4 +30,5 @@ __all__ = [
     "RecipeIngredient",   # ✅ ajouté ici aussi
     "Sale",
     "User",
+    "sales_forecast",
 ]
