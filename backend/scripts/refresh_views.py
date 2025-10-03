@@ -1,8 +1,8 @@
 # backend/scripts/refresh_views.py
 import os
+import re
 from sqlalchemy import text, create_engine
 from dotenv import load_dotenv
-import re
 
 # Charger .env
 load_dotenv()
@@ -120,18 +120,17 @@ SELECT * FROM (
 def refresh_views():
     print("🚀 Rafraîchissement des vues dashboard...")
     with engine.begin() as conn:
-        for statement in SQL_VIEWS.split(";"):
-            stmt = statement.strip()
-            if stmt and not stmt.startswith("--"):
-                try:
-                    conn.execute(text(stmt))
-                    # Récupération du nom de la vue avec une regex
-                    match = re.search(r"VIEW\s+([a-zA-Z0-9_]+)", stmt, re.IGNORECASE)
-                    view_name = match.group(1) if match else stmt[:30]
-                    print(f"✅ Vue recréée : {view_name}")
-                except Exception as e:
-                    print(f"❌ Erreur SQL : {e}")
-                    print(f"👉 Instruction : {stmt[:100]}...")
+        statements = [s.strip() for s in SQL_VIEWS.split(";") if s.strip() and not s.strip().startswith("--")]
+        for stmt in statements:
+            try:
+                conn.execute(text(stmt))
+                # Détection du nom de la vue (plus robuste)
+                match = re.search(r"VIEW\s+([a-zA-Z0-9_]+)", stmt, re.IGNORECASE)
+                view_name = match.group(1) if match else stmt[:40]
+                print(f"✅ Vue recréée : {view_name}")
+            except Exception as e:
+                print(f"❌ Erreur SQL : {e}")
+                print(f"👉 Instruction échouée : {stmt[:100]}...")
     print("🎉 Toutes les vues ont été mises à jour.")
 
 if __name__ == "__main__":
