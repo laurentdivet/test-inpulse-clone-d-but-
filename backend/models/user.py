@@ -1,10 +1,11 @@
-from sqlalchemy import Column, Integer, String
+# models/user.py
+import sqlalchemy as sa
 from db import Base
 
 class User(Base):
     __tablename__ = "users"
 
-    id = Column(Integer, primary_key=True, index=True)
-    email = Column(String(255), unique=True, index=True, nullable=False)  # longueur ajoutée
-    password = Column(String(255), nullable=False)  # longueur ajoutée
-    full_name = Column(String(255), nullable=True)  # longueur ajoutée
+    id = sa.Column(sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+                   primary_key=True, autoincrement=True)
+    email = sa.Column(sa.String(255), index=True, nullable=False)
+    # Ajoute d’autres champs si besoin (name, role, etc.)

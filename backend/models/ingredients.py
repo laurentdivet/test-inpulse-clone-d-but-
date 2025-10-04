@@ -1,24 +1,27 @@
-from sqlalchemy import Column, Integer, String, Float, ForeignKey
+# models/ingredients.py
+import sqlalchemy as sa
 from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
 from db import Base
-
 
 class Ingredient(Base):
     __tablename__ = "ingredients"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    name = Column(String(255), unique=True, nullable=False)
-    quantity = Column(Float, default=0.0)           # stock dispo en interne
-    unit = Column(String(50), default="g")          # ex: g, ml, pcs
-    cost = Column(Float, nullable=False, default=0) # ✅ coût unitaire
-    supplier_id = Column(Integer, ForeignKey("suppliers.id"))
+    id = sa.Column(sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+                   primary_key=True, autoincrement=True)
+    name = sa.Column(sa.String(255), nullable=False, unique=True)
+    unit = sa.Column(sa.String(50), nullable=False, server_default="g")
+    quantity = sa.Column(sa.Float, nullable=False, server_default="0")
+    cost = sa.Column(sa.Float, nullable=False, server_default="0")
 
-    # Relation vers Supplier
-    supplier = relationship("Supplier", back_populates="ingredients")
-
-    # Relation vers RecipeIngredient (table de liaison)
-    recipe_links = relationship(
-        "RecipeIngredient",
-        back_populates="ingredient",
-        cascade="all, delete-orphan"
+    supplier_id = sa.Column(
+        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        sa.ForeignKey("suppliers.id"),
+        index=True,
+        nullable=True,
     )
+
+    created_at = sa.Column(sa.DateTime, server_default=func.current_timestamp())
+
+    supplier = relationship("Supplier", back_populates="ingredients")
+    recipe_ingredients = relationship("RecipeIngredient", back_populates="ingredient")

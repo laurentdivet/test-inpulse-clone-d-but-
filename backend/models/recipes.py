@@ -1,20 +1,14 @@
-from sqlalchemy import Column, Integer, String
+# models/recipes.py
+import sqlalchemy as sa
 from sqlalchemy.orm import relationship
 from db import Base
-
 
 class Recipe(Base):
     __tablename__ = "recipes"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    name = Column(String(255), unique=True, nullable=False)   # Ex: Recette Pizza Margherita
+    id = sa.Column(sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+                   primary_key=True, autoincrement=True)
+    name = sa.Column(sa.String(255), nullable=False, unique=True)
 
-    # ✅ Relation vers MenuItem (1 recette peut être reliée à 1 ou plusieurs plats)
+    recipe_ingredients = relationship("RecipeIngredient", back_populates="recipe")
     menu_items = relationship("MenuItem", back_populates="recipe")
-
-    # ✅ Relation vers RecipeIngredient (table de liaison ingrédients <-> recette)
-    ingredients = relationship(
-        "RecipeIngredient",
-        back_populates="recipe",
-        cascade="all, delete-orphan"
-    )

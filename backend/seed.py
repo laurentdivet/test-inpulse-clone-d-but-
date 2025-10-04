@@ -1,12 +1,16 @@
 import os
+import random
+from datetime import date, timedelta
 from sqlalchemy.sql import func
 from db import Base, engine, SessionLocal
 from models import (
     Supplier, MenuItem, Customer, InventoryItem,
     Purchase, Ingredient, Recipe, SupplierOrder,
-    Order, OrderItem, SupplierItem, RecipeIngredient
+    Order, OrderItem, SupplierItem, RecipeIngredient,
+    SalesForecast
 )
 
+# Création des tables si elles n'existent pas
 Base.metadata.create_all(engine)
 session = SessionLocal()
 
@@ -22,6 +26,7 @@ def get_or_create(session, model, defaults=None, **kwargs):
         instance = model(**params)
         session.add(instance)
         session.commit()
+        session.refresh(instance)
         return instance, True
 
 # === Seeds ===
@@ -94,8 +99,8 @@ def seed_supplier_items(suppliers, inventory_items):
 
 def seed_purchases(suppliers):
     purchases_data = [
-        {"supplier_id": suppliers[0].id, "amount": 500.0},
-        {"supplier_id": suppliers[0].id, "amount": 250.0},
+        {"supplier_id": suppliers[0].id, "amount": 500.0},   # ✅ correction
+        {"supplier_id": suppliers[0].id, "amount": 250.0},   # ✅ correction
     ]
     for data in purchases_data:
         purchase = session.query(Purchase).filter_by(**data).first()
@@ -106,6 +111,7 @@ def seed_purchases(suppliers):
             print(f"💰 Achat ajouté : {purchase.supplier.name} - {purchase.amount} €")
         else:
             print(f"↔️ Achat déjà présent : {purchase.supplier.name} - {purchase.amount} €")
+
 
 def seed_supplier_orders(suppliers):
     orders_data = [
@@ -153,21 +159,14 @@ def seed_recipes(menu_items, ingredients):
         "Poke Bowl Saumon": [("Saumon", 0.15), ("Riz", 0.2), ("Avocat", 1)],
         "Tiramisu": [("Mascarpone", 0.25), ("Oeuf", 2), ("Café", 10), ("Biscuits", 4)]
     }
-
     for menu_name, recipe_data in mapping.items():
         menu_item = next((m for m in menu_items if m.name == menu_name), None)
         if not menu_item:
             continue
-
-        # ✅ Création (ou récupération) de la recette
         recipe, _ = get_or_create(session, Recipe, name=f"Recette {menu_name}")
-
-        # ✅ Lier le menu_item à la recette
         if menu_item.recipe_id != recipe.id:
             menu_item.recipe_id = recipe.id
             session.commit()
-
-        # ✅ Ajouter les ingrédients de la recette
         for ing_name, qty in recipe_data:
             ingr = next((i for i in ingredients if i.name == ing_name), None)
             if ingr:
@@ -178,27 +177,54 @@ def seed_recipes(menu_items, ingredients):
                     ri = RecipeIngredient(recipe_id=recipe.id, ingredient_id=ingr.id, quantity=qty)
                     session.add(ri)
                     session.commit()
-                    print(f"📝 Recette ajoutée : {menu_name} -> {ingr.name} ({qty} {ingr.unit})")
-
+                    print(f"📝 Recette {menu_name} + {ingr.name} ({qty} {ingr.unit})")
 
 def seed_orders(customers, menu_items):
     jean = next((c for c in customers if c.name == "Jean Dupont"), None)
     pizza = next((m for m in menu_items if m.name == "Pizza Margherita"), None)
     tiramisu = next((m for m in menu_items if m.name == "Tiramisu"), None)
     if jean and pizza and tiramisu:
-        order, created = get_or_create(session, Order, customer_id=jean.id, total_amount=31.0)
+        order, created = get_or_create(
+            session, Order,
+            customer_id=jean.id,
+            defaults={"total_amount": 31.0, "status": "completed"}
+        )
         if created:
             oi1 = OrderItem(order_id=order.id, menu_item_id=pizza.id, quantity=2, total_price=25.0)
             oi2 = OrderItem(order_id=order.id, menu_item_id=tiramisu.id, quantity=1, total_price=6.0)
             session.add_all([oi1, oi2])
             session.commit()
-            print(f"🛒 Commande ajoutée pour {jean.name} : 2x {pizza.name}, 1x {tiramisu.name}")
+            print(f"🛒 Commande ajoutée : {jean.name}")
         else:
             print(f"↔️ Commande déjà présente pour {jean.name}")
 
+def seed_sales_forecasts(menu_items):
+    today = date.today()
+    horizons = [7, 15, 30]
+    for mi in menu_items:
+        for horizon in horizons:
+            for d in range(horizon):
+                forecast_date = today + timedelta(days=d+1)
+                predicted = random.uniform(5, 50)
+                existing = session.query(SalesForecast).filter_by(
+                    date=forecast_date, menu_item_id=mi.id, horizon=horizon
+                ).first()
+                if not existing:
+                    sf = SalesForecast(
+                        date=forecast_date,
+                        menu_item_id=mi.id,
+                        horizon=horizon,
+                        predicted_sales=predicted
+                    )
+                    session.add(sf)
+                    session.commit()
+                    print(f"📈 Prévision ajoutée : {mi.name} ({horizon}j) {forecast_date} = {predicted:.1f}")
+                else:
+                    print(f"↔️ Prévision déjà présente : {mi.name} {forecast_date} (h={horizon})")
+
 # === Dashboard simplifié ===
 def print_dashboard():
-    print("\n📊 Vérification des données en base...")
+    print("\n📊 Vérification des ventes...")
     ventes = (
         session.query(Customer.name, MenuItem.name, OrderItem.quantity, OrderItem.total_price)
         .join(Order, Order.customer_id == Customer.id)
@@ -206,7 +232,6 @@ def print_dashboard():
         .join(MenuItem, MenuItem.id == OrderItem.menu_item_id)
         .all()
     )
-    print("\n=== Ventes clients ===")
     for cust_name, menu_item, qty, total in ventes:
         print(f" - {cust_name} a commandé {qty} x {menu_item} = {total:.2f} €")
 
@@ -224,6 +249,7 @@ if __name__ == "__main__":
     ingredients = seed_ingredients()
     seed_recipes(menu_items, ingredients)
     seed_orders(customers, menu_items)
+    seed_sales_forecasts(menu_items)   # 🔥 Ajout prévisions
 
     print_dashboard()
-    print("\n🎉 Seeds terminés sans doublons !")
+    print("\n🎉 Seeds terminés sans doublons + prévisions générées !")
