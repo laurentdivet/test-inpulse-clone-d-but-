@@ -1,34 +1,46 @@
 #!/bin/bash
 # Script global d'orchestration Inpulse-AI Clone
-# Exécute toutes les étapes du pipeline en une commande
+# Exécute toutes les étapes du pipeline et enregistre un log en base
 
-set -e  # stop si erreur
+set -euo pipefail  # stop si erreur + variables non définies = erreur
 
 # Créer dossier logs si non existant
 mkdir -p logs
 LOGFILE="logs/pipeline_nightly.log"
 
-echo "🚀 Lancement du pipeline global..." | tee -a "$LOGFILE"
+RUN_TYPE="nightly"
+STARTED_AT=$(date -u +"%Y-%m-%dT%H:%M:%S")
+STATUS="FAIL"  # défaut → FAIL, sera mis à OK si tout passe
 
-# 1. Rafraîchir les vues SQL
-echo "🔄 Rafraîchissement des vues..." | tee -a "$LOGFILE"
-venv/bin/python scripts/refresh_views.py 2>&1 | tee -a "$LOGFILE"
+{
+    echo "🚀 Lancement du pipeline global..."
 
-# 2. Préparer le dataset
-echo "📊 Préparation des données..." | tee -a "$LOGFILE"
-venv/bin/python scripts/prepare_data.py 2>&1 | tee -a "$LOGFILE"
+    # 1. Rafraîchir les vues SQL
+    echo "🔄 Rafraîchissement des vues..."
+    venv/bin/python scripts/refresh_views.py
 
-# 3. Lancer la prévision
-echo "📈 Génération des prévisions..." | tee -a "$LOGFILE"
-venv/bin/python scripts/run_forecast.py 2>&1 | tee -a "$LOGFILE"
+    # 2. Préparer le dataset
+    echo "📊 Préparation des données..."
+    venv/bin/python scripts/prepare_data.py
 
-# 4. (optionnel) Rafraîchir encore les vues si prévisions insérées
-echo "🔄 Mise à jour dashboard (forecast inclus)..." | tee -a "$LOGFILE"
-venv/bin/python scripts/refresh_views.py 2>&1 | tee -a "$LOGFILE"
+    # 3. Lancer la prévision
+    echo "📈 Génération des prévisions..."
+    venv/bin/python scripts/run_forecast.py
 
-echo "✅ Pipeline terminé avec succès." | tee -a "$LOGFILE"
+    # 4. (optionnel) Rafraîchir encore les vues si prévisions insérées
+    echo "🔄 Mise à jour dashboard (forecast inclus)..."
+    venv/bin/python scripts/refresh_views.py
 
-# 5. Rotation des logs
+    echo "✅ Pipeline terminé avec succès."
+    STATUS="OK"
+} 2>&1 | tee -a "$LOGFILE"
+
+FINISHED_AT=$(date -u +"%Y-%m-%dT%H:%M:%S")
+
+# 5. Log du run en base
+venv/bin/python scripts/log_pipeline.py "$RUN_TYPE" "$STATUS" "$STARTED_AT" "$FINISHED_AT" "$LOGFILE"
+
+# 6. Rotation des logs (si logrotate dispo)
 if [ -x /usr/local/sbin/logrotate ]; then
     /usr/local/sbin/logrotate -s logrotate.status logrotate.conf || true
 fi
