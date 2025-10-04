@@ -1,8 +1,13 @@
-import os
+import sys, os
 import pytest
 from sqlalchemy import text
+
+# S'assurer que la racine backend/ est dans le PYTHONPATH
+sys.path.append(os.path.dirname(os.path.dirname(__file__)))
+
 from services.forecasting import forecast_sales
 from db import SessionLocal
+
 
 @pytest.fixture(scope="module")
 def db():
