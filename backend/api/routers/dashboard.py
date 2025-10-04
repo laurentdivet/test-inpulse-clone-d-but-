@@ -1,91 +1,121 @@
-# backend/routers/dashboard.py
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import text
-from db import SessionLocal
+from db import get_db
 
 router = APIRouter(
     prefix="/dashboard",
     tags=["Dashboard"]
 )
 
-# ==============================
-# Dépendance DB
-# ==============================
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-# ==============================
-# Marges brutes par produit
-# ==============================
+# ==========================================================
+# 1️⃣ Marges brutes par produit
+# ==========================================================
 @router.get("/margins")
-def get_margins(db: Session = Depends(get_db)):
+def get_margins(
+    q: str | None = Query(None, description="Filtre sur le nom du produit"),
+    db: Session = Depends(get_db)
+):
     """
     Retourne la marge brute par produit (vue SQL `dashboard_global`).
+    Si `q` est fourni, filtre sur le nom du produit.
     """
     try:
-        rows = db.execute(text("SELECT * FROM dashboard_global;")).mappings().all()
+        if q:
+            query = text("""
+                SELECT *
+                FROM dashboard_global
+                WHERE product_name LIKE :q
+                ORDER BY real_revenue DESC
+            """)
+            rows = db.execute(query, {"q": f"%{q}%"}).mappings().all()
+        else:
+            rows = db.execute(
+                text("SELECT * FROM dashboard_global ORDER BY real_revenue DESC;")
+            ).mappings().all()
+
+        return {"margins": [dict(row) for row in rows]}
+
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erreur lors de la récupération des marges : {str(e)}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Erreur SQL (dashboard_global): {str(e)}"
+        )
 
-    return {"margins": [dict(row) for row in rows]}
 
-
-# ==============================
-# Top 5 fournisseurs
-# ==============================
+# ==========================================================
+# 2️⃣ Top 5 fournisseurs
+# ==========================================================
 @router.get("/suppliers/top5")
-def get_top_suppliers(db: Session = Depends(get_db)):
+def get_top_suppliers(
+    db: Session = Depends(get_db)
+):
     """
-    Retourne le top 5 des fournisseurs (CA & marges) via `dashboard_suppliers_top5`.
+    Retourne le top 5 des fournisseurs (CA & marges)
+    via `dashboard_suppliers_top5`.
     """
     try:
-        rows = db.execute(text("SELECT * FROM dashboard_suppliers_top5;")).mappings().all()
+        rows = db.execute(
+            text("SELECT * FROM dashboard_suppliers_top5;")
+        ).mappings().all()
+        return {"suppliers": [dict(row) for row in rows]}
+
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erreur lors de la récupération des fournisseurs : {str(e)}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Erreur SQL (dashboard_suppliers_top5): {str(e)}"
+        )
 
-    return {"suppliers": [dict(row) for row in rows]}
 
-
-# ==============================
-# Top 5 produits
-# ==============================
+# ==========================================================
+# 3️⃣ Top 5 produits
+# ==========================================================
 @router.get("/products/top5")
-def get_top_products(db: Session = Depends(get_db)):
+def get_top_products(
+    db: Session = Depends(get_db)
+):
     """
-    Retourne le top 5 des produits (CA & marge brute) via `dashboard_products_top5`.
+    Retourne le top 5 des produits (CA & marge brute)
+    via `dashboard_products_top5`.
     """
     try:
-        rows = db.execute(text("SELECT * FROM dashboard_products_top5;")).mappings().all()
+        rows = db.execute(
+            text("SELECT * FROM dashboard_products_top5;")
+        ).mappings().all()
+        return {"products": [dict(row) for row in rows]}
+
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erreur lors de la récupération des produits : {str(e)}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Erreur SQL (dashboard_products_top5): {str(e)}"
+        )
 
-    return {"products": [dict(row) for row in rows]}
 
-
-# ==============================
-# Vue d’ensemble
-# ==============================
+# ==========================================================
+# 4️⃣ Vue d’ensemble (KPI globaux)
+# ==========================================================
 @router.get("/overview")
-def get_overview(db: Session = Depends(get_db)):
+def get_overview(
+    db: Session = Depends(get_db)
+):
     """
     Vue d’ensemble : totaux + top 3 produits.
-    Donne le CA total, la marge totale, le taux de marge et les 3 meilleurs produits.
+    Donne :
+    - le CA total
+    - la marge totale
+    - le taux de marge
+    - les 3 meilleurs produits
     """
     try:
-        totals = db.execute(text("SELECT * FROM dashboard_totals;")).mappings().first()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erreur lors de la récupération des totaux : {str(e)}")
+        # Totaux globaux
+        totals = db.execute(
+            text("SELECT * FROM dashboard_totals;")
+        ).mappings().first()
 
-    if not totals:
-        raise HTTPException(status_code=404, detail="Pas de données disponibles")
+        if not totals:
+            raise HTTPException(status_code=404, detail="Pas de données disponibles")
 
-    try:
+        # Top 3 produits
         top_products = db.execute(text("""
             SELECT product_name, SUM(real_revenue) AS sales
             FROM dashboard_global
@@ -93,15 +123,53 @@ def get_overview(db: Session = Depends(get_db)):
             ORDER BY sales DESC
             LIMIT 3;
         """)).mappings().all()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erreur lors de la récupération du top produits : {str(e)}")
 
-    return {
-        "total_sales": float(totals.get("total_sales") or 0.0),
-        "total_margin": float(totals.get("total_margin") or 0.0),
-        "margin_rate": float(totals.get("margin_rate") or 0.0),
-        "top_products": [
-            {"product": row["product_name"], "sales": float(row["sales"] or 0.0)}
-            for row in top_products
-        ],
-    }
+        return {
+            "total_sales": float(totals.get("total_sales") or 0.0),
+            "total_margin": float(totals.get("total_margin") or 0.0),
+            "margin_rate": float(totals.get("margin_rate") or 0.0),
+            "top_products": [
+                {"product": row["product_name"], "sales": float(row["sales"] or 0.0)}
+                for row in top_products
+            ]
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Erreur SQL (overview): {str(e)}"
+        )
+
+
+# ==========================================================
+# 5️⃣ Healthcheck rapide du dashboard
+# ==========================================================
+@router.get("/health")
+def dashboard_health(db: Session = Depends(get_db)):
+    """
+    Vérifie que les vues du dashboard existent et sont accessibles.
+    """
+    try:
+        views = [
+            "dashboard_global",
+            "dashboard_suppliers_top5",
+            "dashboard_products_top5",
+            "dashboard_totals"
+        ]
+        result = {}
+        for view in views:
+            try:
+                db.execute(text(f"SELECT COUNT(*) FROM {view};"))
+                result[view] = "✅ OK"
+            except Exception as e:
+                result[view] = f"❌ Erreur : {e}"
+
+        return {"status": result}
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Erreur lors du healthcheck dashboard: {str(e)}"
+        )

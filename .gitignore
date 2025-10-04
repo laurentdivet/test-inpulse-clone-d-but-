@@ -1,5 +1,5 @@
 ############################################################
-### OS & IDE ###
+### 🌍 OS & IDE ###
 ############################################################
 .DS_Store
 Thumbs.db
@@ -12,7 +12,7 @@ Thumbs.db
 *.idx
 
 ############################################################
-### Python ###
+### 🐍 Python / FastAPI ###
 ############################################################
 __pycache__/
 *.pyc
@@ -27,21 +27,25 @@ __pycache__/
 .tox/
 .coverage
 htmlcov/
+dist/
+build/
 
 # Virtualenvs
 **/.venv/
 **/venv/
 env/
 ENV/
+venv/
+.venv/
 
-# Jupyter
+# Jupyter notebooks
 *.ipynb_checkpoints
 .ipynb_checkpoints/
 *.ipynb~
 .notebooks/
 
 ############################################################
-### Node / Frontend (React, Vite, Tailwind) ###
+### ⚛️ Node / Frontend (React, Vite, Tailwind) ###
 ############################################################
 node_modules/
 bower_components/
@@ -56,29 +60,25 @@ lib-cov
 .stylelintcache
 .npm/
 .npmrc
-
-# Vite / Webpack
 *.cache
 *.parcel-cache
 *.vite
 vite.config.ts.timestamp*
 vite.config.js.timestamp*
 
-# Build spécifiques
-public/main.js
-public/main.js.map
-public/main.js.LICENSE.txt
-client/public/images/
-client/public/main.js
-client/public/main.js.map
-client/public/main.js.LICENSE.txt
-
 # Types
 *.d.ts
 !vite-env.d.ts
 
+# Public builds
+public/main.js
+public/main.js.map
+public/main.js.LICENSE.txt
+client/public/
+!client/public/index.html
+
 ############################################################
-### Logs & runtime ###
+### 🧾 Logs & runtime ###
 ############################################################
 logs/
 *.log
@@ -91,41 +91,36 @@ yarn-error.log*
 lerna-debug.log*
 test-image*
 data/
-data-node
-meili_data*
+data-node/
 meili_data/
-data.ms/*
 __azurite**
-__blobstorage__/**/*
+__blobstorage__/**
 .cache/
 .tmp/
 *.sqlite3
 
 ############################################################
-### Config & secrets ###
+### 🔐 Config & secrets ###
 ############################################################
 .env
 .env.*
+.envrc
 my.secrets
 secrets.json
 secret.yaml
 secret.yml
-librechat.yaml
-librechat.yml
-config.local.ts
-config/translations/stores/*
-client/src/localization/languages/*_missing_keys.json
 auth.json
-owner.yml
+config.local.ts
 archive/
 release/
+owner.yml
 
 # Exceptions : garder des exemples
 !**/.env.example
 !**/.env.test.example
 
 ############################################################
-### Dataset ###
+### 📊 Dataset & exports ###
 ############################################################
 dataset/*.csv
 dataset/*.xlsx
@@ -133,18 +128,31 @@ dataset/*.sql
 dataset/*.dump
 dataset/*.parquet
 dataset/notebooks/*.ipynb
-!dataset/samples/*   # <-- garder quelques petits fichiers d'exemple
+exports/
+logs/
+*.csv
+*.xlsx
+*.xls
+*.json
+*.sql
+*.bak
+*.tar.gz
+*.zip
+!dataset/samples/*   # <-- garder quelques exemples légers
 
 ############################################################
-### Uploads ###
+### 📦 Uploads / fichiers générés ###
 ############################################################
 uploads/
 media/
 storage/
 staticfiles/
+__snapshots__/
+tmp/
+temp/
 
 ############################################################
-### Docker ###
+### 🐳 Docker ###
 ############################################################
 docker-compose.override.yaml
 docker-compose.override.yml
@@ -156,9 +164,9 @@ docker-data/
 .dockerignore
 
 ############################################################
-### Helm / Kubernetes ###
+### ☸️ Helm / Kubernetes ###
 ############################################################
-helm/librechat/Chart.lock
+helm/**/Chart.lock
 helm/**/charts/
 helm/**/.values.yaml
 *.kubeconfig
@@ -167,7 +175,7 @@ kubernetes/
 *.helmignore
 
 ############################################################
-### AI assistants & tools ###
+### 🤖 AI assistants & outils ###
 ############################################################
 .clineignore
 .cursor
@@ -176,15 +184,12 @@ kubernetes/
 /.copilot/
 /.openai/
 /.tabnine/
-/.codeium
-/.floobits
-.floo
-.flooignore
+/.codeium/
 /.vscode-server/
 __pycache__/aider*
 
 ############################################################
-### Backup / Archives lourdes ###
+### 🗃️ Backups / archives lourdes ###
 ############################################################
 *.bundle
 *.tar.gz
@@ -196,11 +201,10 @@ backup_*/
 backups/
 old_backups/
 *.sql.gz
-D-lice-Go/
 *-backup/
 
 ############################################################
-### Misc ###
+### ⚙️ Misc ###
 ############################################################
 cache.json
 monospace.json
@@ -217,7 +221,21 @@ junit.xml
 *.swo
 
 ############################################################
-### Exceptions utiles ###
+### ✅ Exceptions utiles à garder (backend stable) ###
 ############################################################
-!/client/src/components/Nav/SettingsTabs/Data/
-!/client/src/@types/i18next.d.ts
+!/backend/core/
+!/backend/main.py
+!/backend/db.py
+!/backend/api/
+!/backend/models/
+!/backend/services/
+!/backend/scripts/
+!/backend/seed.py
+!/backend/requirements.txt
+
+############################################################
+### 🧰 Fichiers locaux ou tests perso ###
+############################################################
+get-pip.py
+D-lice-Go/
+test_db_connection.py

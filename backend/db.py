@@ -1,54 +1,79 @@
-# db.py
+"""
+Connexion MySQL avec SQLAlchemy.
+Chargement automatique via .env.
+Structure alignée sur les bonnes pratiques Inpulse-AI.
+"""
+
 import os
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
 from dotenv import load_dotenv
 
-# Charger les variables d'environnement
+
+# =========================================================
+# 🔹 Chargement des variables d’environnement
+# =========================================================
 load_dotenv()
 
-# --- Configuration DB ---
 DB_USER = os.getenv("DB_USER", "root")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "")
 DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_PORT = os.getenv("DB_PORT", "3306")
 DB_NAME = os.getenv("DB_NAME", "inpulse")
 
-SQLALCHEMY_DATABASE_URL = (
-    f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+# URL SQLAlchemy complète
+DATABASE_URL = f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+
+
+# =========================================================
+# 🔹 Initialisation du moteur SQLAlchemy
+# =========================================================
+engine = create_engine(
+    DATABASE_URL,
+    echo=os.getenv("DEBUG", "False").lower() == "true",  # logs SQL conditionnels
+    pool_pre_ping=True,   # vérifie les connexions avant chaque requête
+    pool_recycle=3600,    # recycle toutes les heures (bon pour MySQL)
+    pool_size=10,         # taille du pool de connexions
+    max_overflow=20       # connexions supplémentaires si besoin
 )
 
-# --- Initialisation SQLAlchemy ---
-engine = create_engine(
-    SQLALCHEMY_DATABASE_URL,
-    pool_pre_ping=True,
-    pool_recycle=3600,   # recycle les connexions trop vieilles
-    echo=False           # mettre True pour debug SQL
+# Session locale (indépendante par thread / requête)
+SessionLocal = sessionmaker(
+    autocommit=False,
+    autoflush=False,
+    bind=engine
 )
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+# Base déclarative pour tous les modèles
 Base = declarative_base()
 
-# --- Dépendance pour FastAPI ---
+
+# =========================================================
+# 🔹 Dépendance FastAPI standard
+# =========================================================
 def get_db():
+    """
+    Fournit une session DB à chaque requête FastAPI.
+    Exemple :
+        @router.get("/items")
+        def list_items(db: Session = Depends(get_db)):
+            return db.query(Item).all()
+    """
     db = SessionLocal()
     try:
         yield db
     finally:
         db.close()
 
-# --- Import des modèles (important pour Alembic et Base.metadata) ---
-from models.suppliers import Supplier
-from models.supplier_orders import SupplierOrder
-from models.supplier_items import SupplierItem
-from models.purchase import Purchase
-from models.inventory import InventoryItem
-from models.menu_item import MenuItem
-from models.customer import Customer
-from models.order_items import OrderItem
-from models.orders import Order
-from models.ingredients import Ingredient
-from models.recipes import Recipe
-from models.recipe_ingredients import RecipeIngredient
-from models.sales import Sale
-from models.sales_forecasts import SalesForecast
-from models.user import User
+
+# =========================================================
+# 🔹 Utilisation directe (mode script)
+# =========================================================
+if __name__ == "__main__":
+    try:
+        import models  # importe models/__init__.py → enregistre toutes les tables
+        print("🔧 Création des tables dans la base (si non existantes)...")
+        Base.metadata.create_all(bind=engine)
+        print(f"✅ Base de données prête sur : {DATABASE_URL}")
+    except Exception as e:
+        print(f"❌ Erreur d’initialisation de la base : {e}")
