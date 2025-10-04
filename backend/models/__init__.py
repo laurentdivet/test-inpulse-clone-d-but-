@@ -9,7 +9,7 @@ from .order_items import OrderItem
 from .orders import Order
 from .ingredients import Ingredient
 from .recipes import Recipe
-from .recipe_ingredients import RecipeIngredient   # ✅ ajout
+from .recipe_ingredients import RecipeIngredient   # ✅ ajouté
 from .sales import Sale
 from .user import User
 from .sales_forecast import SalesForecast
@@ -30,5 +30,5 @@ __all__ = [
     "RecipeIngredient",   # ✅ ajouté ici aussi
     "Sale",
     "User",
-    "sales_forecast",
+    "SalesForecast",      # ✅ corrigé (classe, pas module)
 ]
