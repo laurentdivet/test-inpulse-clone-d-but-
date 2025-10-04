@@ -1,4 +1,3 @@
-# backend/scripts/refresh_views.py
 """
 Script pour régénérer toutes les vues SQL nécessaires au dashboard
 Inpulse-AI Clone. À exécuter manuellement ou via un cron/pipeline.
@@ -25,6 +24,29 @@ engine = create_engine(DATABASE_URL, echo=False, future=True)
 # SQL des vues Dashboard
 # =============================
 SQL_VIEWS = """
+-- Vue des ventes agrégées enrichies
+CREATE OR REPLACE VIEW sales_aggregates AS
+SELECT 
+    DATE(o.created_at) AS sales_date,          -- Date de la commande
+    oi.menu_item_id,                           -- Produit
+    mi.name AS menu_item_name,                 -- Nom produit
+    o.id AS order_id,                          -- ID commande
+    o.customer_id,                             -- Client
+    o.total_amount AS order_total,             -- Montant total de la commande
+    SUM(oi.quantity) AS total_quantity,        -- Quantité totale du produit
+    SUM(oi.total_price) AS total_revenue,      -- CA sur le produit
+    ROUND(AVG(oi.total_price / NULLIF(oi.quantity, 0)), 2) AS avg_price -- Prix moyen
+FROM order_items oi
+JOIN orders o ON oi.order_id = o.id
+JOIN menu_items mi ON oi.menu_item_id = mi.id
+GROUP BY 
+    DATE(o.created_at),
+    oi.menu_item_id,
+    mi.name,
+    o.id,
+    o.customer_id,
+    o.total_amount;
+
 -- Vue globale par produit
 CREATE OR REPLACE VIEW dashboard_global AS
 WITH recipe_costs AS (
@@ -113,6 +135,17 @@ SELECT * FROM (
     SELECT 'TOP_ORDERS' AS ranking_type, supplier_name, total_purchases, total_orders, total_spent
     FROM supplier_stats ORDER BY total_orders DESC LIMIT 5
 ) t3;
+
+-- Vue des prévisions de ventes
+CREATE OR REPLACE VIEW dashboard_forecast AS
+SELECT
+    f.date,
+    DATE_FORMAT(f.date, '%Y-%u') AS week,   -- année + semaine
+    DATE_FORMAT(f.date, '%Y-%m') AS month,  -- année + mois
+    SUM(f.predicted_sales) AS predicted_sales
+FROM sales_forecasts f
+GROUP BY f.date, week, month
+ORDER BY f.date;
 """
 
 def refresh_views():

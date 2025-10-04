@@ -1,9 +1,11 @@
 #!/bin/bash
-# Script pour exécuter le refresh des vues dashboard
+set -e  # stop en cas d’erreur
 
-cd "$(dirname "$0")/.."   # on remonte dans backend/
-source venv/bin/activate  # active l'environnement virtuel
+echo "🚀 Lancement du refresh des vues SQL..."
 
-echo "🔄 Lancement du refresh des vues dashboard..."
-python scripts/refresh_views.py
-echo "✅ Refresh terminé"
+cd /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/inpulse-ai-clone/backend
+
+# Exécution directe du SQL
+mysql -u inpulse_app -p'SuperMotDePasse123!' -D inpulse < sql/refresh_views.sql
+
+echo "✅ Refresh des vues terminé avec succès"
