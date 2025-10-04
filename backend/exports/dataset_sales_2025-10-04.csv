@@ -1,0 +1,3 @@
+sales_date,menu_item_id,menu_item_name,order_id,customer_id,order_total,total_quantity,total_revenue,avg_price,year,month,week,day_of_week,is_weekend
+2025-10-03,1,Pizza Margherita,1,1,31.0,2.0,25.0,12.5,2025,10,40,4,0
+2025-10-03,2,Tiramisu,1,1,31.0,1.0,6.0,6.0,2025,10,40,4,0
