@@ -9,10 +9,11 @@ from .order_items import OrderItem
 from .orders import Order
 from .ingredients import Ingredient
 from .recipes import Recipe
-from .recipe_ingredients import RecipeIngredient   # ✅ ajouté
+from .recipe_ingredients import RecipeIngredient
 from .sales import Sale
 from .user import User
 from .sales_forecast import SalesForecast
+from .pipeline_run import PipelineRun, RunTypeEnum, StatusEnum   # ✅ ajout
 
 # Optionnel : pour éviter les warnings d'import non utilisé
 __all__ = [
@@ -27,8 +28,11 @@ __all__ = [
     "Order",
     "Ingredient",
     "Recipe",
-    "RecipeIngredient",   # ✅ ajouté ici aussi
+    "RecipeIngredient",
     "Sale",
     "User",
-    "SalesForecast",      # ✅ corrigé (classe, pas module)
+    "SalesForecast",
+    "PipelineRun",   # ✅ ajouté
+    "RunTypeEnum",   # ✅ ajouté
+    "StatusEnum",    # ✅ ajouté
 ]

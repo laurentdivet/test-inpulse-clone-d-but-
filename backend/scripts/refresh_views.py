@@ -1,3 +1,4 @@
+# backend/scripts/refresh_views.py
 """
 Script pour régénérer toutes les vues SQL nécessaires au dashboard
 Inpulse-AI Clone. À exécuter manuellement ou via un cron/pipeline.
@@ -146,6 +147,42 @@ SELECT
 FROM sales_forecasts f
 GROUP BY f.date, week, month
 ORDER BY f.date;
+
+-- Monitoring des runs pipeline
+CREATE OR REPLACE VIEW dashboard_pipeline_runs AS
+WITH stats AS (
+    SELECT
+        DATE(started_at) AS run_date,
+        run_type,
+        COUNT(*) AS total_runs,
+        SUM(CASE WHEN status = 'OK' THEN 1 ELSE 0 END) AS success_runs,
+        SUM(CASE WHEN status = 'FAIL' THEN 1 ELSE 0 END) AS failed_runs,
+        ROUND(SUM(CASE WHEN status = 'OK' THEN 1 ELSE 0 END) / COUNT(*) * 100, 2) AS success_rate,
+        ROUND(AVG(duration_seconds), 2) AS avg_duration
+    FROM pipeline_runs
+    GROUP BY DATE(started_at), run_type
+)
+SELECT 
+    s.run_date,
+    s.run_type,
+    s.total_runs,
+    s.success_runs,
+    s.failed_runs,
+    s.success_rate,
+    s.avg_duration,
+    pr.status AS last_status,
+    pr.started_at AS last_started_at,
+    pr.finished_at AS last_finished_at
+FROM stats s
+JOIN LATERAL (
+    SELECT status, started_at, finished_at
+    FROM pipeline_runs pr
+    WHERE pr.run_type = s.run_type
+      AND DATE(pr.started_at) = s.run_date
+    ORDER BY pr.started_at DESC
+    LIMIT 1
+) pr ON TRUE
+ORDER BY s.run_date DESC, s.run_type;
 """
 
 def refresh_views():

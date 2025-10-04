@@ -1,13 +1,18 @@
-import os
+import sys, os
 from dotenv import load_dotenv
 from datetime import datetime, date
+
+# S'assurer que backend/ est dans le PYTHONPATH
+sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 
 from services.forecasting import forecast_sales
 from db import SessionLocal
 from models import SalesForecast  # modèle SQLAlchemy
 
+
 # Charger les variables d'environnement
 load_dotenv()
+
 
 def run():
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -64,6 +69,7 @@ def run():
         print(f"[{timestamp}] ❌ Erreur lors de l'insertion des prévisions : {e}")
     finally:
         db.close()
+
 
 if __name__ == "__main__":
     run()

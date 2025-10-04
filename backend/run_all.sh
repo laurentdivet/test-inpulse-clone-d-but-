@@ -4,23 +4,31 @@
 
 set -e  # stop si erreur
 
-echo "🚀 Lancement du pipeline global..."
+# Créer dossier logs si non existant
+mkdir -p logs
+LOGFILE="logs/pipeline_nightly.log"
+
+echo "🚀 Lancement du pipeline global..." | tee -a "$LOGFILE"
 
 # 1. Rafraîchir les vues SQL
-echo "🔄 Rafraîchissement des vues..."
-venv/bin/python scripts/refresh_views.py
+echo "🔄 Rafraîchissement des vues..." | tee -a "$LOGFILE"
+venv/bin/python scripts/refresh_views.py 2>&1 | tee -a "$LOGFILE"
 
 # 2. Préparer le dataset
-echo "📊 Préparation des données..."
-venv/bin/python scripts/prepare_data.py
+echo "📊 Préparation des données..." | tee -a "$LOGFILE"
+venv/bin/python scripts/prepare_data.py 2>&1 | tee -a "$LOGFILE"
 
 # 3. Lancer la prévision
-echo "📈 Génération des prévisions..."
-venv/bin/python scripts/run_forecast.py
+echo "📈 Génération des prévisions..." | tee -a "$LOGFILE"
+venv/bin/python scripts/run_forecast.py 2>&1 | tee -a "$LOGFILE"
 
 # 4. (optionnel) Rafraîchir encore les vues si prévisions insérées
-echo "🔄 Mise à jour dashboard (forecast inclus)..."
-venv/bin/python scripts/refresh_views.py
+echo "🔄 Mise à jour dashboard (forecast inclus)..." | tee -a "$LOGFILE"
+venv/bin/python scripts/refresh_views.py 2>&1 | tee -a "$LOGFILE"
 
-echo "✅ Pipeline terminé avec succès."
+echo "✅ Pipeline terminé avec succès." | tee -a "$LOGFILE"
 
+# 5. Rotation des logs
+if [ -x /usr/local/sbin/logrotate ]; then
+    /usr/local/sbin/logrotate -s logrotate.status logrotate.conf || true
+fi
