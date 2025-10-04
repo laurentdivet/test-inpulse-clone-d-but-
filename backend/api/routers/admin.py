@@ -17,7 +17,7 @@ DATABASE_URL = os.getenv(
 )
 
 # Création de l’engine SQLAlchemy
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+engine = create_engine(DATABASE_URL, pool_pre_ping=True, future=True)
 
 # ==============================
 # --- HEALTHCHECK ---
@@ -98,9 +98,9 @@ WITH supplier_stats AS (
     SELECT 
         s.id AS supplier_id,
         s.name AS supplier_name,
-        COALESCE(SUM(p.amount),0) AS total_purchases,
+        COALESCE(SUM(p.total_amount),0) AS total_purchases,
         COALESCE(SUM(so.total_amount),0) AS total_orders,
-        COALESCE(SUM(p.amount),0) + COALESCE(SUM(so.total_amount),0) AS total_spent
+        COALESCE(SUM(p.total_amount),0) + COALESCE(SUM(so.total_amount),0) AS total_spent
     FROM suppliers s
     LEFT JOIN purchases p ON p.supplier_id = s.id
     LEFT JOIN supplier_orders so ON so.supplier_id = s.id

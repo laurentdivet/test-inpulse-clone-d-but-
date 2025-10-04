@@ -1,32 +1,23 @@
-# models/purchase.py
 import sqlalchemy as sa
-from sqlalchemy.orm import relationship
+from sqlalchemy import orm
+from sqlalchemy.dialects import mysql
+from sqlalchemy.sql import func
 from db import Base
 
+
 class Purchase(Base):
-    """
-    Respecte la table actuelle:
-    - id BIGINT UNSIGNED PK
-    - supplier_id BIGINT UNSIGNED FK → suppliers.id
-    - purchase_date DATETIME NOT NULL
-    - amount FLOAT NOT NULL
-    """
     __tablename__ = "purchases"
 
-    id = sa.Column(sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
-                   primary_key=True, autoincrement=True)
+    id = sa.Column(
+        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        primary_key=True, autoincrement=True
+    )
     supplier_id = sa.Column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
-        sa.ForeignKey("suppliers.id"),
-        index=True,
-        nullable=True,
+        sa.ForeignKey("suppliers.id")
     )
-    purchase_date = sa.Column(sa.DateTime, nullable=False)
-    amount = sa.Column(sa.Float, nullable=False)
+    total_amount = sa.Column(sa.Float, nullable=False)
+    created_at = sa.Column(sa.DateTime, server_default=func.current_timestamp())
 
-    # Compatibilité code: expose une propriété total_amount (alias de amount)
-    @property
-    def total_amount(self) -> float:
-        return float(self.amount or 0)
-
-    supplier = relationship("Supplier", back_populates="purchases")
+    # Relations
+    supplier = orm.relationship("Supplier", back_populates="purchases")
