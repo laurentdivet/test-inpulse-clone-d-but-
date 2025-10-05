@@ -1,34 +1,53 @@
 # backend/tests/conftest.py
-import sys, os
+import os
 import pytest
-from sqlalchemy import text
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from dotenv import load_dotenv
 
-# S'assurer que la racine backend/ est dans le PYTHONPATH
-ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
-if ROOT_DIR not in sys.path:
-    sys.path.append(ROOT_DIR)
+# === Charger le .env ===
+load_dotenv()
 
-from db import SessionLocal
+# --- Définir la chaîne de connexion ---
+DB_USER = os.getenv("DB_USER", "root")
+DB_PASSWORD = os.getenv("DB_PASSWORD", "")
+DB_HOST = os.getenv("DB_HOST", "localhost")
+DB_PORT = os.getenv("DB_PORT", "3306")
+DB_NAME = os.getenv("DB_NAME", "inpulse_test")
+
+# Si aucune variable d'env n'est dispo → fallback SQLite pour tests unitaires offline
+DB_URL = os.getenv(
+    "DB_URL",
+    f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}",
+)
+
+# Pour les tests sans MySQL local, commente la ligne du dessus et décommente celle-ci :
+# DB_URL = "sqlite+pysqlite:///:memory:"
+
+# --- Créer moteur et session test ---
+engine = create_engine(DB_URL, future=True, echo=False)
+TestingSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+
+@pytest.fixture(scope="session")
+def db_engine():
+    """Renvoie un moteur SQLAlchemy connecté à la base de test."""
+    yield engine
+    engine.dispose()
 
 
 @pytest.fixture(scope="function")
-def db():
-    """
-    Fixture de connexion DB pour les tests.
-    - Crée une session SQLAlchemy
-    - Purge la table sales_forecasts avant chaque test
-    - Ferme la session après le test
-    """
-    session = SessionLocal()
+def db_session(db_engine):
+    """Crée une nouvelle session DB pour chaque test, avec rollback à la fin."""
+    from db import Base  # éviter les import circulaires
+    Base.metadata.create_all(db_engine)
+    connection = db_engine.connect()
+    transaction = connection.begin()
+    session = TestingSessionLocal(bind=connection)
 
-    # Nettoyage avant chaque test
-    session.execute(text("DELETE FROM sales_forecasts"))
-    session.commit()
-
-    yield session
-
-    # Nettoyage après chaque test
-    session.execute(text("DELETE FROM sales_forecasts"))
-    session.commit()
+    yield session  # le test s’exécute ici
 
     session.close()
+    transaction.rollback()
+    connection.close()
+    Base.metadata.drop_all(db_engine)
