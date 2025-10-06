@@ -1,53 +1,69 @@
-# backend/tests/conftest.py
+# ============================================================
+# ✅ backend/tests/conftest.py
+# Configuration Pytest + SQLAlchemy pour tests isolés
+# ============================================================
+
 import os
+import sys
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from dotenv import load_dotenv
 
-# === Charger le .env ===
+# --- Ajouter le backend au PYTHONPATH ---
+BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if BASE_DIR not in sys.path:
+    sys.path.append(BASE_DIR)
+
+from db import Base  # import centralisé ici
+
+# === Charger les variables d'environnement ===
 load_dotenv()
 
-# --- Définir la chaîne de connexion ---
 DB_USER = os.getenv("DB_USER", "root")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "")
 DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_PORT = os.getenv("DB_PORT", "3306")
 DB_NAME = os.getenv("DB_NAME", "inpulse_test")
 
-# Si aucune variable d'env n'est dispo → fallback SQLite pour tests unitaires offline
+# --- Déterminer l’URL de connexion ---
 DB_URL = os.getenv(
     "DB_URL",
     f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}",
 )
 
-# Pour les tests sans MySQL local, commente la ligne du dessus et décommente celle-ci :
-# DB_URL = "sqlite+pysqlite:///:memory:"
+# 🔁 Fallback SQLite si la base de test MySQL n’existe pas
+if "mysql" not in DB_URL:
+    DB_URL = "sqlite+pysqlite:///:memory:"
 
-# --- Créer moteur et session test ---
+# --- Initialisation SQLAlchemy ---
 engine = create_engine(DB_URL, future=True, echo=False)
-TestingSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+TestingSessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
+# ============================================================
+# Fixtures Pytest
+# ============================================================
 
 @pytest.fixture(scope="session")
 def db_engine():
-    """Renvoie un moteur SQLAlchemy connecté à la base de test."""
+    """Initialise le moteur pour toute la session de tests."""
+    Base.metadata.create_all(bind=engine)
     yield engine
+    Base.metadata.drop_all(bind=engine)
     engine.dispose()
 
 
 @pytest.fixture(scope="function")
-def db_session(db_engine):
-    """Crée une nouvelle session DB pour chaque test, avec rollback à la fin."""
-    from db import Base  # éviter les import circulaires
-    Base.metadata.create_all(db_engine)
+def db(db_engine):
+    """Session transactionnelle isolée pour chaque test."""
     connection = db_engine.connect()
     transaction = connection.begin()
     session = TestingSessionLocal(bind=connection)
 
-    yield session  # le test s’exécute ici
-
-    session.close()
-    transaction.rollback()
-    connection.close()
-    Base.metadata.drop_all(db_engine)
+    try:
+        yield session
+    finally:
+        session.rollback()
+        connection.close()
+        transaction.rollback()
+        session.close()

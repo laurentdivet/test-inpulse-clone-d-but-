@@ -1,71 +1,113 @@
 """
 Modèle : Recipe
+----------------------------------------
 Représente une recette associée à un produit vendable (MenuItem).
-Chaque recette est composée de plusieurs RecipeIngredient (ingrédients + quantités).
+Chaque recette contient plusieurs RecipeIngredient (ingrédients + quantités)
+et permet de calculer automatiquement le coût total de production.
 """
 
 import sqlalchemy as sa
-from sqlalchemy import orm
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from db import Base
 
 
 class Recipe(Base):
     __tablename__ = "recipes"
 
-    # === Colonnes ===
-    id = sa.Column(
+    # === Colonnes principales ===
+    id: Mapped[int] = mapped_column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
         primary_key=True,
         autoincrement=True,
+        comment="Identifiant unique de la recette",
     )
 
-    name = sa.Column(sa.String(255), nullable=False, unique=True, index=True)
-    description = sa.Column(sa.Text, nullable=True)
+    name: Mapped[str] = mapped_column(
+        sa.String(255),
+        nullable=False,
+        unique=True,
+        index=True,
+        comment="Nom de la recette (ex: Pizza Margherita, Sauce Tomate Maison)",
+    )
 
-    created_at = sa.Column(sa.DateTime, server_default=func.current_timestamp())
-    updated_at = sa.Column(
+    description: Mapped[str | None] = mapped_column(
+        sa.Text,
+        nullable=True,
+        comment="Description libre ou instructions de préparation",
+    )
+
+    created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
+        nullable=False,
+        server_default=func.current_timestamp(),
+        comment="Date de création de la recette",
+    )
+
+    updated_at: Mapped[sa.DateTime] = mapped_column(
+        sa.DateTime,
+        nullable=False,
         server_default=func.current_timestamp(),
         onupdate=func.current_timestamp(),
+        comment="Dernière mise à jour de la recette",
     )
 
-    # === Relations ===
-
+    # === Relations ORM ===
     # 🔗 Lien 1–1 avec MenuItem
-    menu_item = orm.relationship(
+    menu_item: Mapped["MenuItem"] = relationship(
         "MenuItem",
         back_populates="recipe",
-        uselist=False,
+        uselist=False,  # ✅ une recette correspond à un seul produit vendable
         lazy="joined",
-        cascade="all, delete-orphan"
+        doc="Produit vendable associé à cette recette (ex: Pizza Margherita).",
     )
 
     # 🔗 Lien 1–N avec RecipeIngredient
-    recipe_ingredients = orm.relationship(
+    recipe_ingredients: Mapped[list["RecipeIngredient"]] = relationship(
         "RecipeIngredient",
         back_populates="recipe",
         cascade="all, delete-orphan",
-        lazy="joined",
+        lazy="selectin",
+        doc="Ingrédients utilisés dans cette recette et leurs quantités.",
     )
 
     # === Méthodes utilitaires ===
+    def total_cost(self) -> float:
+        """Calcule le coût total de la recette (somme des coûts ingrédients × quantités)."""
+        if not self.recipe_ingredients:
+            return 0.0
 
-    def total_cost(self):
-        """Calcule le coût total de la recette (coût ingrédient × quantité)."""
         total = 0.0
-        if self.recipe_ingredients:
-            for ri in self.recipe_ingredients:
-                if ri.ingredient:
-                    base_cost = (ri.ingredient.cost or 0.0) * (ri.quantity or 0.0)
-                    if getattr(ri, "waste_rate", None):
-                        base_cost *= (1 + (ri.waste_rate / 100.0))
-                    total += base_cost
+        for ri in self.recipe_ingredients:
+            try:
+                total += ri.total_cost()
+            except Exception as e:
+                # ⚙️ robustesse : ignore les erreurs d'ingrédients manquants
+                print(f"[WARN] Ignored ingredient error in recipe {self.name}: {e}")
+                continue
+
         return round(total, 2)
 
-    def __repr__(self):
+    def ingredient_count(self) -> int:
+        """Retourne le nombre d’ingrédients utilisés."""
+        return len(self.recipe_ingredients or [])
+
+    def as_dict(self) -> dict:
+        """Retourne un dictionnaire simplifié pour API ou dashboard."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "description": self.description,
+            "ingredient_count": self.ingredient_count(),
+            "total_cost": self.total_cost(),
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
+
+    # === Représentation ===
+    def __repr__(self) -> str:
         return (
             f"<Recipe(id={self.id}, name='{self.name}', "
-            f"ingredients={len(self.recipe_ingredients or [])})>"
+            f"ingredients={self.ingredient_count()}, total_cost={self.total_cost()})>"
         )

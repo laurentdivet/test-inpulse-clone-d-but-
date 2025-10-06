@@ -1,11 +1,18 @@
+#!/usr/bin/env python3
 """
-Connexion MySQL avec SQLAlchemy.
-Chargement automatique via .env.
-Structure alignée sur les bonnes pratiques Inpulse-AI.
+===============================================================
+📦 Module : backend/db.py
+---------------------------------------------------------------
+Connexion MySQL via SQLAlchemy + gestion robuste de l'environnement.
+Chargement automatique du fichier .env (backend/ ou racine).
+Vérifie automatiquement la connexion à la base au démarrage.
+Compatible développement, tests et production.
+===============================================================
 """
 
 import os
-from sqlalchemy import create_engine
+import urllib.parse
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker, declarative_base
 from dotenv import load_dotenv
 
@@ -13,47 +20,102 @@ from dotenv import load_dotenv
 # =========================================================
 # 🔹 Chargement des variables d’environnement
 # =========================================================
-load_dotenv()
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ROOT_DIR = os.path.abspath(os.path.join(BASE_DIR, os.pardir))
+ENV_BACKEND = os.path.join(BASE_DIR, ".env")
+ENV_ROOT = os.path.join(ROOT_DIR, ".env")
 
-DB_USER = os.getenv("DB_USER", "root")
-DB_PASSWORD = os.getenv("DB_PASSWORD", "")
-DB_HOST = os.getenv("DB_HOST", "localhost")
-DB_PORT = os.getenv("DB_PORT", "3306")
-DB_NAME = os.getenv("DB_NAME", "inpulse")
+if os.path.exists(ENV_BACKEND):
+    load_dotenv(ENV_BACKEND)
+    env_source = ENV_BACKEND
+elif os.path.exists(ENV_ROOT):
+    load_dotenv(ENV_ROOT)
+    env_source = ENV_ROOT
+else:
+    env_source = None
+    print("⚠️  Aucun fichier .env trouvé (backend/ ou racine). "
+          "Les variables système seront utilisées.")
 
-# URL SQLAlchemy complète
-DATABASE_URL = f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+if env_source:
+    print(f"🔎 Variables d’environnement chargées depuis : {env_source}")
+
+# =========================================================
+# 🔹 Lecture et validation des variables
+# =========================================================
+DB_USER = os.getenv("DB_USER", "inpulse_user").strip()
+DB_PASSWORD = os.getenv("DB_PASSWORD", "SuperMotDePasseAI2025!").strip()
+DB_HOST = os.getenv("DB_HOST", "127.0.0.1").strip()
+DB_PORT = os.getenv("DB_PORT", "3306").strip()
+DB_NAME = os.getenv("DB_NAME", "inpulse").strip()
+DEBUG = os.getenv("DEBUG", "false").lower() in ("1", "true", "yes")
+
+DATABASE_URL = os.getenv("DATABASE_URL", "mysql+pymysql://inpulse_user:SuperMotDePasseAI2025!@127.0.0.1:3306/inpulse").strip()
 
 
 # =========================================================
-# 🔹 Initialisation du moteur SQLAlchemy
+# 🔹 Construction automatique du DATABASE_URL si absent
 # =========================================================
-engine = create_engine(
-    DATABASE_URL,
-    echo=os.getenv("DEBUG", "False").lower() == "true",  # logs SQL conditionnels
-    pool_pre_ping=True,   # vérifie les connexions avant chaque requête
-    pool_recycle=3600,    # recycle toutes les heures (bon pour MySQL)
-    pool_size=10,         # taille du pool de connexions
-    max_overflow=20       # connexions supplémentaires si besoin
-)
+if not DATABASE_URL:
+    if DB_USER and DB_NAME:
+        safe_password = urllib.parse.quote_plus(DB_PASSWORD)
+        DATABASE_URL = f"mysql+pymysql://{DB_USER}:{safe_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+    else:
+        print("⚠️  Variables MySQL incomplètes — fallback en SQLite (mode test).")
+        DATABASE_URL = "sqlite+pysqlite:///:memory:"
 
-# Session locale (indépendante par thread / requête)
+if not DATABASE_URL:
+    raise ValueError(
+        "❌ Impossible de déterminer DATABASE_URL.\n"
+        "➡️ Vérifie ton .env ou ta configuration MySQL."
+    )
+
+# =========================================================
+# 🔹 Création du moteur SQLAlchemy
+# =========================================================
+try:
+    engine = create_engine(
+        DATABASE_URL,
+        echo=DEBUG,                # Active les logs SQL si DEBUG=true
+        pool_pre_ping=True,        # Vérifie les connexions cassées
+        pool_recycle=3600,         # Recycle toutes les heures (MySQL best practice)
+        pool_size=10,              # Taille du pool
+        max_overflow=20,           # Connexions temporaires max
+        future=True,               # API SQLAlchemy 2.x
+    )
+except Exception as e:
+    raise RuntimeError(f"❌ Erreur lors de la création du moteur SQLAlchemy : {e}")
+
+# =========================================================
+# 🔹 Vérification automatique de la connexion
+# =========================================================
+try:
+    with engine.connect() as conn:
+        conn.execute(text("SELECT 1"))
+        print(f"✅ Connexion à la base établie avec succès : {DATABASE_URL}")
+except Exception as e:
+    print(f"❌ Échec de connexion à la base ({DATABASE_URL}) : {e}")
+    print("➡️ Vérifie que MySQL est démarré et que ton .env contient :")
+    print("   DB_USER, DB_PASSWORD, DB_HOST, DB_PORT, DB_NAME")
+    raise SystemExit(1)
+
+# =========================================================
+# 🔹 Session & Base ORM
+# =========================================================
 SessionLocal = sessionmaker(
+    bind=engine,
     autocommit=False,
     autoflush=False,
-    bind=engine
+    future=True,
 )
-
-# Base déclarative pour tous les modèles
 Base = declarative_base()
 
-
 # =========================================================
-# 🔹 Dépendance FastAPI standard
+# 🔹 Dépendance standard pour FastAPI
 # =========================================================
 def get_db():
     """
-    Fournit une session DB à chaque requête FastAPI.
+    Fournit une session SQLAlchemy pour les routes FastAPI.
+
     Exemple :
         @router.get("/items")
         def list_items(db: Session = Depends(get_db)):
@@ -65,15 +127,15 @@ def get_db():
     finally:
         db.close()
 
-
 # =========================================================
-# 🔹 Utilisation directe (mode script)
+# 🔹 Mode exécution directe (debug / init)
 # =========================================================
 if __name__ == "__main__":
+    print("🔧 Initialisation de la base de données...")
     try:
-        import models  # importe models/__init__.py → enregistre toutes les tables
-        print("🔧 Création des tables dans la base (si non existantes)...")
+        # Import différé pour éviter les boucles circulaires
+        from backend import models  
         Base.metadata.create_all(bind=engine)
-        print(f"✅ Base de données prête sur : {DATABASE_URL}")
+        print(f"✅ Base initialisée avec succès sur : {DATABASE_URL}")
     except Exception as e:
         print(f"❌ Erreur d’initialisation de la base : {e}")

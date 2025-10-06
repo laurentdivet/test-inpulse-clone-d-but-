@@ -1,60 +1,133 @@
 """
 Modèle : RecipeIngredient
+----------------------------------------
 Table de liaison entre Recipe et Ingredient.
-Indique la quantité de chaque ingrédient utilisée dans une recette.
+Indique la quantité de chaque ingrédient utilisée dans une recette,
+et son coût réel tenant compte du taux de perte (%).
 """
 
 import sqlalchemy as sa
-from sqlalchemy import orm
 from sqlalchemy.dialects import mysql
+from sqlalchemy.sql import func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from db import Base
 
 
 class RecipeIngredient(Base):
     __tablename__ = "recipe_ingredients"
 
-    # === Colonnes ===
-    id = sa.Column(
+    # === Colonnes principales ===
+    id: Mapped[int] = mapped_column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
         primary_key=True,
         autoincrement=True,
+        comment="Identifiant unique de la ligne ingrédient-recette",
     )
 
-    recipe_id = sa.Column(
+    recipe_id: Mapped[int] = mapped_column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
         sa.ForeignKey("recipes.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
         index=True,
+        comment="Référence à la recette associée",
     )
 
-    ingredient_id = sa.Column(
+    ingredient_id: Mapped[int] = mapped_column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
         sa.ForeignKey("ingredients.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
         index=True,
+        comment="Référence à l’ingrédient associé",
     )
 
-    quantity = sa.Column(sa.Float, nullable=False, server_default="0")
-    unit = sa.Column(sa.String(50), nullable=True, server_default="g")
-    waste_rate = sa.Column(sa.Float, nullable=True, server_default="0")  # Pourcentage de perte
+    quantity: Mapped[float] = mapped_column(
+        sa.Float,
+        nullable=False,
+        server_default="0",
+        comment="Quantité utilisée de cet ingrédient dans la recette",
+    )
 
-    # === Relations ===
-    recipe = orm.relationship("Recipe", back_populates="recipe_ingredients", lazy="joined")
-    ingredient = orm.relationship("Ingredient", back_populates="recipe_ingredients", lazy="joined")
+    unit: Mapped[str] = mapped_column(
+        sa.String(50),
+        nullable=False,
+        server_default="g",
+        comment="Unité de mesure (ex : g, L, pièce)",
+    )
+
+    waste_rate: Mapped[float] = mapped_column(
+        sa.Float,
+        nullable=False,
+        server_default="0",
+        comment="Taux de perte (ex : 5 pour 5%) appliqué au coût total",
+    )
+
+    created_at: Mapped[sa.DateTime] = mapped_column(
+        sa.DateTime,
+        nullable=False,
+        server_default=func.current_timestamp(),
+        comment="Date de création de la ligne",
+    )
+
+    updated_at: Mapped[sa.DateTime] = mapped_column(
+        sa.DateTime,
+        nullable=False,
+        server_default=func.current_timestamp(),
+        onupdate=func.current_timestamp(),
+        comment="Date de dernière modification",
+    )
+
+    # === Relations ORM ===
+    recipe: Mapped["Recipe"] = relationship(
+        "Recipe",
+        back_populates="recipe_ingredients",
+        lazy="joined",
+        doc="Recette associée à cet ingrédient.",
+    )
+
+    ingredient: Mapped["Ingredient"] = relationship(
+        "Ingredient",
+        back_populates="recipe_ingredients",
+        lazy="joined",
+        doc="Ingrédient utilisé dans la recette.",
+    )
 
     # === Méthodes utilitaires ===
-    def total_cost(self):
-        """Retourne le coût total de cet ingrédient pour la recette."""
-        if not self.ingredient:
+    def total_cost(self) -> float:
+        """
+        Calcule le coût total de cet ingrédient dans la recette :
+        (coût unitaire * quantité) × (1 + taux de perte / 100)
+        Retourne 0.0 si les données sont incomplètes.
+        """
+        try:
+            cost_unit = float(getattr(self.ingredient, "cost", 0.0) or 0.0)
+            qty = float(self.quantity or 0.0)
+            waste_factor = 1 + (float(self.waste_rate or 0.0) / 100.0)
+            total = cost_unit * qty * waste_factor
+            return round(total, 2)
+        except Exception as e:
+            print(f"[WARN] Erreur coût ingrédient (recipe_id={self.recipe_id}): {e}")
             return 0.0
-        base_cost = (self.ingredient.cost or 0.0) * (self.quantity or 0.0)
-        if self.waste_rate:
-            base_cost *= (1 + (self.waste_rate / 100.0))
-        return round(base_cost, 2)
 
-    def __repr__(self):
+    def as_dict(self) -> dict:
+        """Retourne un dictionnaire lisible pour API / dashboard."""
+        return {
+            "id": self.id,
+            "recipe_id": self.recipe_id,
+            "ingredient_id": self.ingredient_id,
+            "ingredient_name": getattr(self.ingredient, "name", None),
+            "ingredient_cost": getattr(self.ingredient, "cost", None),
+            "quantity": self.quantity,
+            "unit": self.unit,
+            "waste_rate": self.waste_rate,
+            "total_cost": self.total_cost(),
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+    # === Représentation ===
+    def __repr__(self) -> str:
         return (
-            f"<RecipeIngredient("
-            f"recipe_id={self.recipe_id}, ingredient_id={self.ingredient_id}, "
-            f"quantity={self.quantity}, unit='{self.unit}', waste_rate={self.waste_rate})>"
+            f"<RecipeIngredient(id={self.id}, recipe_id={self.recipe_id}, "
+            f"ingredient_id={self.ingredient_id}, qty={self.quantity}, "
+            f"unit='{self.unit}', waste_rate={self.waste_rate})>"
         )

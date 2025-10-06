@@ -1,5 +1,10 @@
+# ==========================================================
+# 🧠 Inpulse-AI Clone - Backend Requirements
+# Compatibles Python 3.13 / macOS / MySQL
+# ==========================================================
+
 # === Web / ASGI ===
-fastapi==0.110.0             # ✅ stable, compatible Python 3.13
+fastapi==0.110.0
 uvicorn[standard]==0.30.6
 gunicorn==21.2.0
 
@@ -10,7 +15,7 @@ mysql-connector-python==9.1.0
 alembic==1.14.0
 
 # === Data & Dashboard ===
-dash==2.17.1                 # ⚙️ 3.2.0 est expérimental, 2.17.1 est stable avec Plotly 6.x
+dash==2.17.1
 plotly==6.3.1
 pandas==2.2.3
 openpyxl==3.1.5
@@ -18,19 +23,25 @@ tabulate==0.9.0
 
 # === Validation & Config ===
 python-dotenv==1.0.1
-pydantic==2.6.4              # ✅ version stable sans Rust pour Py3.13
-pydantic-core==2.16.3        # ✅ couplé à pydantic==2.6.4
+pydantic==2.9.2              # ✅ stable pour Python 3.13
+pydantic-core==2.23.4        # ✅ version associée sans compilation Rust
+    
 
 # === Sécurité (Auth / JWT / Cryptographie) ===
 passlib[bcrypt]==1.7.4
 python-jose[cryptography]==3.3.0
-cryptography==43.0.1         # ✅ évite les build Rust sur macOS 3.13
+cryptography==43.0.1         # ✅ wheel binaire, pas de build Rust
 
 # === Machine Learning (Forecast Pipeline) ===
 xgboost==3.0.5
+scikit-learn==1.5.2
 joblib==1.5.2
-scikit-learn==1.5.2          # 🔍 requis par xgboost & pipeline ML
 
-# === Autres outils utiles ===
+# === Réseaux / API externes ===
 requests==2.32.3
 tqdm==4.66.5
+
+# === Autres utilitaires ===
+python-multipart==0.0.9
+Jinja2==3.1.4
+itsdangerous==2.2.0

@@ -1,13 +1,15 @@
 """
 Modèle : OrderItem
-Représente une ligne d'article dans une commande.
+----------------------------------------
+Représente une ligne d’article dans une commande client (Order).
 Chaque ligne relie un produit (MenuItem) à une commande (Order).
+Permet de calculer le total par ligne, utilisé ensuite pour le total de la commande.
 """
 
 import sqlalchemy as sa
-from sqlalchemy import orm
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from db import Base
 
 
@@ -15,53 +17,107 @@ class OrderItem(Base):
     __tablename__ = "order_items"
 
     # === Colonnes principales ===
-    id = sa.Column(
+    id: Mapped[int] = mapped_column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
         primary_key=True,
         autoincrement=True,
+        comment="Identifiant unique de la ligne de commande",
     )
 
-    order_id = sa.Column(
+    order_id: Mapped[int] = mapped_column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
         sa.ForeignKey("orders.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
         index=True,
+        comment="Référence de la commande client associée",
     )
 
-    menu_item_id = sa.Column(
+    menu_item_id: Mapped[int | None] = mapped_column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
         sa.ForeignKey("menu_items.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
+        comment="Produit concerné (MenuItem)",
     )
 
-    quantity = sa.Column(sa.Integer, nullable=False, server_default="1")
-    unit_price = sa.Column(sa.Float, nullable=False, server_default="0.0")
-    total_price = sa.Column(sa.Float, nullable=False, server_default="0.0")
+    quantity: Mapped[int] = mapped_column(
+        sa.Integer,
+        nullable=False,
+        server_default="1",
+        comment="Quantité commandée pour cet article",
+    )
 
-    created_at = sa.Column(sa.DateTime, server_default=func.current_timestamp())
+    unit_price: Mapped[float] = mapped_column(
+        sa.Float,
+        nullable=False,
+        server_default="0.0",
+        comment="Prix unitaire du produit (au moment de la commande)",
+    )
+
+    total_price: Mapped[float] = mapped_column(
+        sa.Float,
+        nullable=False,
+        server_default="0.0",
+        comment="Prix total calculé (quantity × unit_price)",
+    )
+
+    created_at: Mapped[sa.DateTime] = mapped_column(
+        sa.DateTime,
+        nullable=False,
+        server_default=func.current_timestamp(),
+        comment="Horodatage de création de la ligne",
+    )
+
+    updated_at: Mapped[sa.DateTime] = mapped_column(
+        sa.DateTime,
+        nullable=False,
+        server_default=func.current_timestamp(),
+        onupdate=func.current_timestamp(),
+        comment="Dernière mise à jour de la ligne",
+    )
 
     # === Relations ORM ===
-    order = orm.relationship("Order", back_populates="order_items", lazy="joined")
-    menu_item = orm.relationship("MenuItem", back_populates="order_items", lazy="joined")
+    order: Mapped["Order"] = relationship(
+        "Order",
+        back_populates="order_items",
+        lazy="joined",
+        doc="Commande à laquelle appartient cette ligne",
+    )
+
+    menu_item: Mapped["MenuItem"] = relationship(
+        "MenuItem",
+        back_populates="order_items",
+        lazy="joined",
+        doc="Produit associé à cette ligne de commande",
+    )
 
     # === Méthodes utilitaires ===
-    def compute_total(self):
-        """Calcule automatiquement le total de la ligne (qty × prix unitaire)."""
-        self.total_price = round((self.quantity or 0) * (self.unit_price or 0.0), 2)
+    def compute_total(self) -> float:
+        """Calcule et met à jour le total de la ligne (quantity × unit_price)."""
+        try:
+            qty = float(self.quantity or 0)
+            price = float(self.unit_price or 0)
+            self.total_price = round(qty * price, 2)
+        except Exception:
+            self.total_price = 0.0
+        return self.total_price
 
-    def as_dict(self):
-        """Retourne la ligne sous forme de dictionnaire (utile pour API ou dashboard)."""
+    def as_dict(self) -> dict:
+        """Retourne la ligne sous forme de dictionnaire simplifié (API / dashboard)."""
         return {
+            "id": self.id,
             "order_id": self.order_id,
             "menu_item_id": self.menu_item_id,
+            "menu_item_name": getattr(self.menu_item, "name", None),
             "quantity": self.quantity,
             "unit_price": self.unit_price,
             "total_price": self.total_price,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
         }
 
     # === Représentation ===
-    def __repr__(self):
+    def __repr__(self) -> str:
         return (
             f"<OrderItem(id={self.id}, order_id={self.order_id}, "
             f"menu_item_id={self.menu_item_id}, qty={self.quantity}, "
