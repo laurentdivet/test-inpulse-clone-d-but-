@@ -1,50 +1,85 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
-Vérification complète du schéma SQLAlchemy ↔ MySQL
+============================================================
+Script : audit_schema.py
+------------------------------------------------------------
+🧠 Vérification complète du schéma SQLAlchemy ↔ MySQL
 Inspiré du comportement de validation interne d’Inpulse.ai.
-Avec option --export-json pour pipeline CI/CD.
+
+✅ Compare les tables, colonnes et index ORM ↔ DB
+💾 Option --export-json pour export CI/CD
+
+Usage :
+    PYTHONPATH=. python3 backend/scripts/audit_schema.py --export-json
+============================================================
 """
 
 import os
 import sys
 import json
-from datetime import datetime
 import argparse
 import importlib
 import pkgutil
+from datetime import datetime
 from sqlalchemy import inspect, Table
-from sqlalchemy.dialects import mysql
+from sqlalchemy.exc import SQLAlchemyError
 
-# === 🩹 Patch SQLAlchemy pour éviter les erreurs de redéfinition ===
-# Cela autorise les modèles à redéclarer des tables existantes sans lever d’erreur
+# ============================================================
+# 🩹 Patch SQLAlchemy : autoriser la redéclaration de tables
+# ============================================================
 _original_new = Table.__new__
+
+
 def _patched_new(cls, *args, **kwargs):
     kwargs.setdefault("extend_existing", True)
     return _original_new(cls, *args, **kwargs)
+
+
 Table.__new__ = _patched_new
 
+# ============================================================
+# 🔧 Configuration des chemins
+# ============================================================
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))           # backend/scripts
+BACKEND_DIR = os.path.dirname(CURRENT_DIR)                         # backend
+PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))    # racine projet
 
-# === 🔧 Configuration du chemin pour exécution depuis n’importe où ===
-CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-BACKEND_DIR = os.path.dirname(CURRENT_DIR)
 if BACKEND_DIR not in sys.path:
-    sys.path.append(BACKEND_DIR)
+    sys.path.insert(0, BACKEND_DIR)
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
-# ✅ Import du moteur et du Base centralisés
-from db import engine, Base
+# ============================================================
+# 📦 Import du moteur & du Base centralisé
+# ============================================================
+try:
+    from backend.db import engine, Base
+except ImportError as e:
+    print(f"💥 Impossible d’importer le backend : {e}")
+    sys.exit(1)
 
-# ✅ Chargement dynamique et sûr de tous les modèles (sans doublons)
+# ============================================================
+# 📚 Chargement dynamique des modèles SQLAlchemy
+# ============================================================
 models_package = "backend.models"
-package = importlib.import_module(models_package)
+try:
+    package = importlib.import_module(models_package)
+except ImportError as e:
+    print(f"💥 Impossible de charger le package {models_package} : {e}")
+    sys.exit(1)
+
 for _, module_name, _ in pkgutil.iter_modules(package.__path__):
     full_name = f"{models_package}.{module_name}"
     if full_name not in sys.modules:
         try:
             importlib.import_module(full_name)
         except Exception as e:
-            print(f"⚠️  Erreur lors du chargement de {full_name} : {e}")
+            print(f"⚠️  Erreur lors du chargement du modèle {full_name} : {e}")
 
-
-# === Couleurs terminal ===
+# ============================================================
+# 🎨 Couleurs terminal
+# ============================================================
 GREEN = "\033[92m"
 YELLOW = "\033[93m"
 RED = "\033[91m"
@@ -52,11 +87,17 @@ CYAN = "\033[96m"
 RESET = "\033[0m"
 BOLD = "\033[1m"
 
-
-# === Fonctions de comparaison ===
+# ============================================================
+# 🧩 Fonctions de comparaison
+# ============================================================
 def compare_columns(table_name, insp, model_table):
-    """Compare les colonnes ORM ↔ DB"""
-    db_columns = {col["name"]: col for col in insp.get_columns(table_name)}
+    """Compare les colonnes ORM ↔ DB."""
+    try:
+        db_columns = {col["name"]: col for col in insp.get_columns(table_name)}
+    except SQLAlchemyError as e:
+        print(f"{RED}💥 Erreur lecture colonnes de {table_name}: {e}{RESET}")
+        return [], [], []
+
     model_columns = {col.name: col for col in model_table.columns}
 
     missing_in_db = [c for c in model_columns if c not in db_columns]
@@ -74,8 +115,13 @@ def compare_columns(table_name, insp, model_table):
 
 
 def compare_indexes(table_name, insp, model_table):
-    """Compare les index ORM ↔ DB"""
-    db_indexes = {idx["name"]: idx for idx in insp.get_indexes(table_name)}
+    """Compare les index ORM ↔ DB."""
+    try:
+        db_indexes = {idx["name"]: idx for idx in insp.get_indexes(table_name)}
+    except SQLAlchemyError as e:
+        print(f"{RED}💥 Erreur lecture index de {table_name}: {e}{RESET}")
+        return [], []
+
     model_indexes = {
         idx.name or f"idx_{'_'.join(col.name for col in idx.columns)}": idx
         for idx in model_table.indexes
@@ -86,8 +132,10 @@ def compare_indexes(table_name, insp, model_table):
     return missing_in_db, extra_in_db
 
 
-# === Fonction principale ===
-def main(export_json=False):
+# ============================================================
+# 🚀 Fonction principale
+# ============================================================
+def main(export_json: bool = False):
     insp = inspect(engine)
     db_tables = set(insp.get_table_names())
     model_tables = set(Base.metadata.tables.keys())
@@ -103,14 +151,14 @@ def main(export_json=False):
     divergentes = 0
     results = {}
 
-    # === Vérification des tables ===
+    # --- Comparaison structurelle ---
     if missing_in_db:
-        print(f"{RED}❌ Tables manquantes en base :{RESET} {', '.join(sorted(missing_in_db))}")
+        print(f"{RED}❌ Tables manquantes :{RESET} {', '.join(sorted(missing_in_db))}")
     else:
-        print(f"{GREEN}✅ Toutes les tables de tes modèles existent en base.{RESET}")
+        print(f"{GREEN}✅ Toutes les tables des modèles existent en base.{RESET}")
 
     if extra_in_db:
-        print(f"{YELLOW}⚠️ Tables en base mais absentes du modèle :{RESET} {', '.join(sorted(extra_in_db))}")
+        print(f"{YELLOW}⚠️ Tables supplémentaires en base :{RESET} {', '.join(sorted(extra_in_db))}")
 
     print(f"\n{BOLD}🔍 Détails des colonnes et index :{RESET}")
     print("-" * 75)
@@ -136,14 +184,13 @@ def main(export_json=False):
 
         if any([missing_cols, extra_cols, type_diff, missing_idx, extra_idx]):
             divergentes += 1
-            print(f"{YELLOW}⚠️  Table {table_name}:{RESET}")
+            print(f"{YELLOW}⚠️ Table {table_name}:{RESET}")
             if missing_cols:
                 print(f"   ➕ Colonnes manquantes : {missing_cols}")
             if extra_cols:
                 print(f"   ➖ Colonnes en trop : {extra_cols}")
-            if type_diff:
-                for col, orm_t, db_t in type_diff:
-                    print(f"   🔄 {col}: ORM={orm_t} vs DB={db_t}")
+            for col, orm_t, db_t in type_diff:
+                print(f"   🔄 {col}: ORM={orm_t} vs DB={db_t}")
             if missing_idx:
                 print(f"   📌 Index manquants : {missing_idx}")
             if extra_idx:
@@ -154,14 +201,14 @@ def main(export_json=False):
 
         results[table_name] = table_result
 
-    # === Résumé KPI ===
+    # --- Résumé global ---
     print("\n" + "=" * 75)
     print(f"{BOLD}{CYAN}📊 RÉSUMÉ DE VALIDATION DU SCHÉMA{RESET}")
     print("-" * 75)
     print(f"{GREEN}✅ Tables conformes : {conformes}/{total_tables}{RESET}")
     print(f"{YELLOW}⚠️ Tables divergentes : {divergentes}{RESET}")
     print(f"{RED}❌ Tables manquantes : {len(missing_in_db)}{RESET}")
-    print(f"{YELLOW}🧩 Tables supplémentaires (non définies dans ORM) : {len(extra_in_db)}{RESET}")
+    print(f"{YELLOW}🧩 Tables supplémentaires : {len(extra_in_db)}{RESET}")
 
     health_score = round((conformes / total_tables) * 100, 1) if total_tables else 0
     color = GREEN if health_score > 95 else YELLOW if health_score > 75 else RED
@@ -169,36 +216,44 @@ def main(export_json=False):
     print("=" * 75)
     print("🏁 Vérification terminée.\n")
 
-    # === Export JSON si demandé ===
+    # --- Export JSON (CI/CD) ---
     if export_json:
         export_dir = os.path.join(BACKEND_DIR, "exports")
         os.makedirs(export_dir, exist_ok=True)
         filename = f"schema_audit_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.json"
         filepath = os.path.join(export_dir, filename)
 
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(
-                {
-                    "timestamp": datetime.now().isoformat(),
-                    "health_score": health_score,
-                    "summary": {
-                        "total_tables": total_tables,
-                        "conformes": conformes,
-                        "divergentes": divergentes,
-                        "missing": list(missing_in_db),
-                        "extra": list(extra_in_db),
+        try:
+            with open(filepath, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "timestamp": datetime.now().isoformat(),
+                        "health_score": health_score,
+                        "summary": {
+                            "total_tables": total_tables,
+                            "conformes": conformes,
+                            "divergentes": divergentes,
+                            "missing": sorted(list(missing_in_db)),
+                            "extra": sorted(list(extra_in_db)),
+                        },
+                        "details": results,
                     },
-                    "details": results,
-                },
-                f,
-                indent=2,
-                ensure_ascii=False,
-            )
-        print(f"{CYAN}📁 Rapport exporté vers : {filepath}{RESET}")
+                    f,
+                    indent=2,
+                    ensure_ascii=False,
+                )
+            print(f"{CYAN}📁 Rapport exporté : {filepath}{RESET}")
+        except Exception as e:
+            print(f"{RED}💥 Erreur export JSON : {e}{RESET}")
 
 
+# ============================================================
+# 🧪 CLI
+# ============================================================
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Audit du schéma SQLAlchemy ↔ MySQL (Inpulse.ai style)")
+    parser = argparse.ArgumentParser(
+        description="Audit du schéma SQLAlchemy ↔ MySQL (Inpulse-AI Clone style)"
+    )
     parser.add_argument("--export-json", action="store_true", help="Exporte les résultats dans /exports/")
     args = parser.parse_args()
     main(export_json=args.export_json)

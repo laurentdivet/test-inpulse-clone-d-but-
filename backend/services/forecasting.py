@@ -1,30 +1,51 @@
-from datetime import datetime, timedelta
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+============================================================
+Service : forecasting
+------------------------------------------------------------
+Génère les prévisions de ventes avec XGBoost à partir du
+dataset exporté par `prepare_dataset.py`.
+
+Étapes :
+1️⃣ Charger le dataset préparé
+2️⃣ Entraîner ou recharger le modèle XGBoost
+3️⃣ Générer les prévisions futures (horizon configurable)
+4️⃣ Sauvegarder le modèle et insérer les prévisions
+   dans les tables SalesForecast et ForecastDetail
+============================================================
+"""
+
 import os
+from datetime import datetime, timedelta
 import pandas as pd
 import joblib
 from xgboost import XGBRegressor
-from sqlalchemy import text
-from db import SessionLocal
+from sqlalchemy import insert
+from backend.db import SessionLocal
+from backend.models.sales_forecast import SalesForecast
+from backend.models.forecast_details import ForecastDetail
+
+# === Chemins standards ===
+MODEL_DIR = os.path.join("backend", "models", "ml")
+MODEL_PATH = os.path.join(MODEL_DIR, "xgb_sales_forecast.pkl")
+EXPORT_DIR = os.path.join("backend", "exports")
 
 
-MODEL_PATH = "models/sales_forecast_model.pkl"
-
-
-def forecast_sales(horizon: int = 7, dataset_path: str = None):
+def forecast_sales(horizon: int = 7, dataset_path: str | None = None):
     """
-    Fonction de prévision des ventes.
-    - Charge le dataset préparé
-    - Entraîne un modèle XGBoost
-    - Retourne et insère une liste de dicts :
-      [{ "date": "YYYY-MM-DD", "predicted_sales": float }, ...]
+    Entraîne ou recharge le modèle XGBoost et génère les prévisions de ventes futures.
+    Retourne la liste des prévisions : [{date, predicted_qty}, ...]
     """
 
-    forecasts = []
+    forecasts: list[dict] = []
 
-    # === Charger le dataset ===
+    # =========================================================
+    # 🔹 Chargement du dataset
+    # =========================================================
     if dataset_path is None:
         today = datetime.now().strftime("%Y-%m-%d")
-        dataset_path = f"exports/dataset_sales_{today}.csv"
+        dataset_path = os.path.join(EXPORT_DIR, f"dataset_sales_{today}.csv")
 
     if not os.path.exists(dataset_path):
         print(f"⚠️ Dataset introuvable : {dataset_path}")
@@ -32,24 +53,45 @@ def forecast_sales(horizon: int = 7, dataset_path: str = None):
 
     df = pd.read_csv(dataset_path)
     if df.empty:
-        print("⚠️ Dataset vide, pas de prévisions générées.")
+        print("⚠️ Dataset vide, aucune prévision générée.")
         return forecasts
 
-    print(f"📊 Dataset chargé : {len(df)} lignes")
+    print(f"📊 Dataset chargé ({len(df)} lignes) depuis : {dataset_path}")
 
-    # === Features + target ===
+    # =========================================================
+    # 🔹 Préparation des features
+    # =========================================================
+    if not {"year", "month", "week", "day_of_week", "is_weekend"}.issubset(df.columns):
+        raise ValueError("❌ Le dataset ne contient pas toutes les features nécessaires.")
+
     X = df[["year", "month", "week", "day_of_week", "is_weekend"]]
     y = df["total_quantity"]
 
-    # === Entraînement du modèle ===
-    model = XGBRegressor(n_estimators=100, max_depth=4, learning_rate=0.1)
-    model.fit(X, y)
+    # =========================================================
+    # 🔹 Entraînement du modèle (ou rechargement si existant)
+    # =========================================================
+    os.makedirs(MODEL_DIR, exist_ok=True)
 
-    os.makedirs("models", exist_ok=True)
-    joblib.dump(model, MODEL_PATH)
-    print(f"✅ Modèle sauvegardé : {MODEL_PATH}")
+    if os.path.exists(MODEL_PATH):
+        print(f"📦 Rechargement du modèle existant : {MODEL_PATH}")
+        model = joblib.load(MODEL_PATH)
+    else:
+        print("🧠 Entraînement d’un nouveau modèle XGBoost...")
+        model = XGBRegressor(
+            n_estimators=200,
+            max_depth=5,
+            learning_rate=0.1,
+            subsample=0.9,
+            colsample_bytree=0.9,
+            random_state=42,
+        )
+        model.fit(X, y)
+        joblib.dump(model, MODEL_PATH)
+        print(f"✅ Modèle sauvegardé dans {MODEL_PATH}")
 
-    # === Générer les dates futures ===
+    # =========================================================
+    # 🔹 Génération des features futures
+    # =========================================================
     last_date = pd.to_datetime(df["sales_date"]).max().date()
     future_dates = [last_date + timedelta(days=i) for i in range(1, horizon + 1)]
 
@@ -62,26 +104,61 @@ def forecast_sales(horizon: int = 7, dataset_path: str = None):
     })
 
     y_pred = model.predict(X_future)
+    forecasts = [
+        {"forecast_date": d, "predicted_qty": round(float(p), 2)}
+        for d, p in zip(future_dates, y_pred)
+    ]
 
-    # === Construire la liste des prévisions ===
-    for d, p in zip(future_dates, y_pred):
-        forecasts.append({
-            "date": d.isoformat(),
-            "predicted_sales": float(p)
-        })
+    print(f"📈 {len(forecasts)} prévisions générées pour {horizon} jours.")
 
-    # === Insérer en base ===
+    # =========================================================
+    # 🔹 Insertion en base de données
+    # =========================================================
     db = SessionLocal()
     try:
-        db.execute(text("DELETE FROM sales_forecasts"))  # purge ancienne prévision
-        for f in forecasts:
-            db.execute(
-                text("INSERT INTO sales_forecasts (date, predicted_sales) VALUES (:d, :p)"),
-                {"d": f["date"], "p": f["predicted_sales"]}
-            )
+        # Création d’un enregistrement agrégé SalesForecast
+        forecast_head = SalesForecast(
+            date=datetime.utcnow().date(),
+            forecast_horizon=horizon,
+            predicted_qty=sum(f["predicted_qty"] for f in forecasts),
+            model_version="xgb_v1",
+        )
+        db.add(forecast_head)
+        db.flush()  # Récupère forecast_head.id
+
+        # Insertion des détails journaliers
+        rows = [
+            {
+                "forecast_id": forecast_head.id,
+                "store_id": None,
+                "menu_item_id": None,
+                "forecast_date": f["forecast_date"],
+                "predicted_qty": f["predicted_qty"],
+                "predicted_revenue": None,
+                "forecast_horizon": horizon,
+                "model_version": "xgb_v1",
+                "confidence": None,
+            }
+            for f in forecasts
+        ]
+
+        db.execute(insert(ForecastDetail), rows)
         db.commit()
-        print(f"📈 {len(forecasts)} prévisions insérées dans sales_forecasts.")
+        print(f"💾 Données insérées dans la base : {len(rows)} lignes ForecastDetail.")
+        db.refresh(forecast_head)
+
+    except Exception as e:
+        db.rollback()
+        print(f"❌ Erreur lors de l’insertion en base : {e}")
     finally:
         db.close()
 
     return forecasts
+
+
+# =========================================================
+# 🚀 Exécution directe (test local)
+# =========================================================
+if __name__ == "__main__":
+    preds = forecast_sales(horizon=7)
+    print(f"\nPrévisions générées :\n{pd.DataFrame(preds)}")

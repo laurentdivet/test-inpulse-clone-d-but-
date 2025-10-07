@@ -3,13 +3,16 @@
 ============================================================
 Modèle : SalesForecast
 ------------------------------------------------------------
-Représente une prévision agrégée, générée automatiquement par
-le pipeline ML (XGBoost). Chaque enregistrement correspond à
-une prévision globale sur une date donnée, pour un produit
-(MenuItem) et — éventuellement — un point de vente (Store).
+Prévision agrégée générée automatiquement par le pipeline ML.
+Chaque enregistrement représente une prévision globale sur
+une date donnée, pour un produit (MenuItem) et, éventuellement,
+un point de vente (Store).
 
-Les lignes détaillées (par jour × magasin × produit) sont dans
-ForecastDetail.
+Les lignes détaillées (jour × magasin × produit) sont stockées
+dans ForecastDetail.
+
+Chaque prévision peut être reliée à un PipelineRun pour audit
+et traçabilité complète.
 ============================================================
 """
 
@@ -27,14 +30,13 @@ class SalesForecast(Base):
     __tablename__ = "sales_forecasts"
 
     __table_args__ = (
-        # Unicité d'une prévision agrégée pour (date, produit, magasin)
         sa.UniqueConstraint(
             "date", "menu_item_id", "store_id",
             name="uq_salesforecast_unique_key",
         ),
         sa.Index("ix_salesforecast_store_date", "store_id", "date"),
         sa.Index("ix_salesforecast_item_date", "menu_item_id", "date"),
-        {"extend_existing": True},  # ✅ évite les conflits de redéfinition
+        {"extend_existing": True},
     )
 
     # ============================================================
@@ -63,6 +65,15 @@ class SalesForecast(Base):
         nullable=True,
         index=True,
         comment="Point de vente associé à la prévision (optionnel)",
+    )
+
+    # --- Lien vers le pipeline run (audit & traçabilité) ---
+    pipeline_run_id: Mapped[int | None] = mapped_column(
+        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        sa.ForeignKey("pipeline_runs.id", ondelete="SET NULL", onupdate="CASCADE"),
+        nullable=True,
+        index=True,
+        comment="Run du pipeline ayant généré cette prévision (nullable si import manuel)",
     )
 
     # --- Données temporelles ---
@@ -134,14 +145,11 @@ class SalesForecast(Base):
 
     store: Mapped["Store"] = relationship(
         "Store",
-        back_populates="forecasts",  # côté Store: forecasts = relationship("SalesForecast", ...)
+        back_populates="forecasts",
         lazy="joined",
         doc="Point de vente (Store) associé à la prévision (facultatif).",
     )
 
-    # ⚠️ Convention alignée avec ForecastDetail:
-    # - FK côté détails: forecast_id -> sales_forecasts.id
-    # - relationship côté détails: forecast = relationship('SalesForecast', back_populates='forecast_details')
     forecast_details: Mapped[list["ForecastDetail"]] = relationship(
         "ForecastDetail",
         back_populates="forecast",
@@ -150,16 +158,18 @@ class SalesForecast(Base):
         doc="Détails de la prévision (par jour, produit et magasin).",
     )
 
+    pipeline_run: Mapped["PipelineRun"] = relationship(
+        "PipelineRun",
+        back_populates="sales_forecasts",
+        lazy="joined",
+        doc="Run du pipeline ayant généré cette prévision.",
+    )
+
     # ============================================================
     # 🧮 Méthodes utilitaires
     # ============================================================
     def update_from_details(self) -> None:
-        """
-        Met à jour les champs agrégés à partir des ForecastDetail liés :
-        - predicted_qty = somme des quantités prédites
-        - predicted_revenue = somme des revenus prédits (si prix menu_item disponible)
-        - forecast_horizon = nombre de jours distincts couverts par les détails
-        """
+        """Met à jour les champs agrégés à partir des ForecastDetail liés."""
         details = self.forecast_details or []
         if not details:
             self.predicted_qty = 0.0
@@ -177,12 +187,11 @@ class SalesForecast(Base):
                 total_qty += qty
 
                 mi = getattr(fd, "menu_item", None)
-                unit_price = getattr(mi, "selling_price", None) if mi is not None else None
+                unit_price = getattr(mi, "selling_price", None) if mi else None
                 if unit_price is not None:
                     have_price = True
                     total_rev += qty * float(unit_price)
 
-            # horizon = nb de dates distinctes présentes dans les détails
             dates = {getattr(fd, "forecast_date", None) for fd in details}
             dates.discard(None)
 
@@ -191,7 +200,6 @@ class SalesForecast(Base):
             self.forecast_horizon = len(dates)
 
         except Exception as e:
-            # On log et on n'interrompt pas la transaction courante
             print(f"[WARN] SalesForecast.update_from_details() : {e}")
 
     def as_dict(self) -> dict:
@@ -202,6 +210,7 @@ class SalesForecast(Base):
             "menu_item_name": getattr(self.menu_item, "name", None),
             "store_id": self.store_id,
             "store_name": getattr(self.store, "name", None),
+            "pipeline_run_id": self.pipeline_run_id,
             "date": self.date.isoformat() if self.date else None,
             "predicted_qty": self.predicted_qty,
             "predicted_revenue": self.predicted_revenue,

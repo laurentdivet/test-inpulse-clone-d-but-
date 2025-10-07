@@ -1,8 +1,14 @@
+#!/usr/bin/env python3
 """
+============================================================
 Modèle : PipelineRun
-----------------------------------------
-Historique des exécutions du pipeline de prévision et de synchronisation (ETL / ML).
-Permet d’auditer les traitements automatiques : nightly, hourly, manual, refresh_views, etc.
+------------------------------------------------------------
+Historique des exécutions du pipeline de prévision et de
+synchronisation (ETL / ML).
+
+Permet d’auditer les traitements automatiques :
+nightly, hourly, manual, refresh_views, etc.
+============================================================
 """
 
 import sqlalchemy as sa
@@ -15,7 +21,9 @@ from db import Base
 class PipelineRun(Base):
     __tablename__ = "pipeline_runs"
 
-    # === Colonnes principales ===
+    # ========================================================
+    # 🧱 Colonnes principales
+    # ========================================================
     id: Mapped[int] = mapped_column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
         primary_key=True,
@@ -35,7 +43,7 @@ class PipelineRun(Base):
         nullable=False,
         server_default="RUNNING",
         index=True,
-        comment="Statut courant du pipeline (RUNNING, OK, FAIL)",
+        comment="Statut courant du pipeline (RUNNING / OK / FAIL)",
     )
 
     started_at: Mapped[sa.DateTime] = mapped_column(
@@ -45,13 +53,13 @@ class PipelineRun(Base):
         comment="Horodatage du début du run",
     )
 
-    finished_at: Mapped[sa.DateTime | None] = mapped_column(
+    ended_at: Mapped[sa.DateTime | None] = mapped_column(
         sa.DateTime,
         nullable=True,
         comment="Horodatage de fin du run (renseigné à la complétion)",
     )
 
-    duration_seconds: Mapped[float | None] = mapped_column(
+    duration_sec: Mapped[float | None] = mapped_column(
         sa.Float,
         nullable=True,
         comment="Durée totale du run en secondes",
@@ -60,7 +68,7 @@ class PipelineRun(Base):
     log_file: Mapped[str | None] = mapped_column(
         sa.String(255),
         nullable=True,
-        comment="Chemin du fichier log généré (ex: logs/pipeline_2025-10-06.log)",
+        comment="Chemin du fichier log généré (ex: logs/run_15_manual_2025-10-06.log)",
     )
 
     triggered_by: Mapped[str | None] = mapped_column(
@@ -69,11 +77,17 @@ class PipelineRun(Base):
         comment="Utilisateur, tâche planifiée ou processus ayant déclenché le run",
     )
 
+    message: Mapped[str | None] = mapped_column(
+        sa.Text,
+        nullable=True,
+        comment="Message final ou résumé d’exécution (succès/erreur)",
+    )
+
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Horodatage d’insertion du log de run",
+        comment="Horodatage de création de l’enregistrement",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
@@ -84,16 +98,20 @@ class PipelineRun(Base):
         comment="Horodatage de dernière mise à jour",
     )
 
-    # === Méthodes utilitaires ===
-    def mark_finished(self, success: bool = True, duration: float | None = None):
+    # ========================================================
+    # 🧩 Méthodes utilitaires
+    # ========================================================
+    def mark_finished(self, success: bool = True, duration: float | None = None, message: str | None = None):
         """
         Marque la fin du run avec un statut et une durée optionnelle.
         Appelée à la fin des scripts de pipeline (forecast, refresh_views, etc.).
         """
         self.status = "OK" if success else "FAIL"
-        self.finished_at = func.current_timestamp()
+        self.ended_at = func.current_timestamp()
         if duration is not None:
-            self.duration_seconds = duration
+            self.duration_sec = duration
+        if message:
+            self.message = message
 
     def as_dict(self) -> dict:
         """Retourne une version simplifiée pour API, dashboard ou audit."""
@@ -102,18 +120,21 @@ class PipelineRun(Base):
             "run_type": self.run_type,
             "status": self.status,
             "started_at": self.started_at,
-            "finished_at": self.finished_at,
-            "duration_seconds": self.duration_seconds,
+            "ended_at": self.ended_at,
+            "duration_sec": self.duration_sec,
             "log_file": self.log_file,
             "triggered_by": self.triggered_by,
+            "message": self.message,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
 
-    # === Représentation lisible ===
+    # ========================================================
+    # 🧾 Représentation lisible
+    # ========================================================
     def __repr__(self) -> str:
         return (
             f"<PipelineRun(id={self.id}, run_type='{self.run_type}', status='{self.status}', "
-            f"started_at={self.started_at}, finished_at={self.finished_at}, "
-            f"duration={self.duration_seconds}, triggered_by='{self.triggered_by}')>"
+            f"started_at={self.started_at}, ended_at={self.ended_at}, "
+            f"duration_sec={self.duration_sec}, triggered_by='{self.triggered_by}')>"
         )

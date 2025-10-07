@@ -1,9 +1,11 @@
 """
+============================================================
 Modèle : Sale
-----------------------------------------
+------------------------------------------------------------
 Représente une ligne de vente individuelle issue d’une commande client.
-Permet le calcul du chiffre d’affaires, de la marge brute
+Permet le calcul du chiffre d’affaires, de la marge brute,
 et alimente les prévisions de ventes et les dashboards.
+============================================================
 """
 
 from datetime import date
@@ -42,6 +44,14 @@ class Sale(Base):
         comment="Produit (MenuItem) vendu",
     )
 
+    store_id: Mapped[int | None] = mapped_column(
+        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        sa.ForeignKey("stores.id", ondelete="SET NULL", onupdate="CASCADE"),
+        nullable=True,
+        index=True,
+        comment="Identifiant du point de vente / vitrine (optionnel)",
+    )
+
     quantity: Mapped[int] = mapped_column(
         sa.Integer,
         nullable=False,
@@ -62,7 +72,8 @@ class Sale(Base):
         comment="Marge brute (revenu - coût recette)",
     )
 
-    sale_date: Mapped[date] = mapped_column(
+    # ✅ renommé en 'date' pour cohérence avec le pipeline
+    date: Mapped[date] = mapped_column(
         sa.Date,
         nullable=False,
         index=True,
@@ -104,6 +115,13 @@ class Sale(Base):
         doc="Produit vendu dans cette ligne",
     )
 
+    store: Mapped["Store"] = relationship(
+        "Store",
+        back_populates="sales",
+        lazy="joined",
+        doc="Point de vente associé à la vente",
+    )
+
     # === Méthodes utilitaires ===
     def compute_margin(self, recipe_cost: float | None = None) -> None:
         """Calcule et met à jour la marge brute (revenu - coût recette)."""
@@ -130,10 +148,11 @@ class Sale(Base):
             "order_id": self.order_id,
             "menu_item_id": self.menu_item_id,
             "menu_item_name": getattr(self.menu_item, "name", None),
+            "store_id": self.store_id,
             "quantity": self.quantity,
             "revenue": self.revenue,
             "gross_margin": self.gross_margin,
-            "sale_date": self.sale_date.isoformat() if self.sale_date else None,
+            "date": self.date.isoformat() if self.date else None,
             "source_system": self.source_system,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
@@ -142,19 +161,19 @@ class Sale(Base):
     def __repr__(self) -> str:
         return (
             f"<Sale(id={self.id}, order_id={self.order_id}, menu_item_id={self.menu_item_id}, "
-            f"qty={self.quantity}, revenue={self.revenue}, margin={self.gross_margin}, "
-            f"sale_date={self.sale_date})>"
+            f"store_id={self.store_id}, qty={self.quantity}, revenue={self.revenue}, "
+            f"margin={self.gross_margin}, date={self.date})>"
         )
 
 
 # =========================================================
-# 🔹 Événement SQLAlchemy — auto-remplissage du sale_date
+# 🔹 Événement SQLAlchemy — auto-remplissage de la date
 # =========================================================
 @event.listens_for(Sale, "before_insert")
 def set_default_sale_date(mapper, connection, target):
     """
-    Si sale_date n’est pas fourni, on insère la date du jour.
-    Permet d'éviter les erreurs d’intégrité lors des seeds ou imports CSV.
+    Si la date n’est pas fournie, on insère la date du jour.
+    Évite les erreurs d’intégrité lors des seeds ou imports CSV.
     """
-    if not target.sale_date:
-        target.sale_date = date.today()
+    if not target.date:
+        target.date = date.today()

@@ -1,19 +1,28 @@
 #!/usr/bin/env python3
 """
+============================================================
 Service : Dashboard Suppliers
-----------------------------------------
+------------------------------------------------------------
 Permet de récupérer les vues SQL consolidées liées aux fournisseurs :
 - Vue globale (dashboard_suppliers_global)
 - Top 5 fournisseurs (dashboard_suppliers_top5)
 
-Ces vues sont générées par le script : scripts/refresh_views.py
+Ces vues sont générées automatiquement par :
+    backend/scripts/refresh_views.py
+
+Utilisation CLI :
+    PYTHONPATH=. python3 backend/services/dashboard_suppliers.py
+============================================================
 """
 
 import traceback
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError, OperationalError
-from db import SessionLocal
+from backend.db import SessionLocal
+from backend.services.logging_config import get_logger
 
+# Initialisation du logger
+log = get_logger("dashboard_suppliers")
 
 # ======================================================
 # 🔹 Vue globale fournisseurs
@@ -34,28 +43,27 @@ def get_suppliers_global() -> list[dict]:
     try:
         with SessionLocal() as session:
             rows = session.execute(query).mappings().all()
-
             if not rows:
-                print("ℹ️ Aucune donnée trouvée dans la vue `dashboard_suppliers_global`.")
+                log.warning("⚠️ Aucune donnée trouvée dans la vue `dashboard_suppliers_global`.")
                 return []
 
             data = [dict(row) for row in rows]
-            print(f"✅ {len(data)} lignes récupérées depuis dashboard_suppliers_global.")
+            log.info(f"✅ {len(data)} lignes récupérées depuis dashboard_suppliers_global.")
             return data
 
     except OperationalError as e:
-        print("❌ Erreur de connexion MySQL : vérifie la base ou les vues SQL.")
-        print(f"Détail : {e}")
+        log.error("❌ Erreur de connexion MySQL (dashboard_suppliers_global).")
+        log.exception(e)
         return []
 
     except SQLAlchemyError as e:
-        print(f"❌ Erreur SQL lors de la lecture de dashboard_suppliers_global : {e}")
-        traceback.print_exc()
+        log.error("❌ Erreur SQL lors de la lecture de dashboard_suppliers_global.")
+        log.exception(e)
         return []
 
     except Exception as e:
-        print(f"⚠️ Erreur inattendue dans get_suppliers_global() : {e}")
-        traceback.print_exc()
+        log.error(f"⚠️ Erreur inattendue dans get_suppliers_global() : {e}")
+        log.exception(e)
         return []
 
 
@@ -77,51 +85,61 @@ def get_suppliers_top5() -> list[dict]:
     try:
         with SessionLocal() as session:
             rows = session.execute(query).mappings().all()
-
             if not rows:
-                print("ℹ️ Aucune donnée trouvée dans la vue `dashboard_suppliers_top5`.")
+                log.warning("⚠️ Aucune donnée trouvée dans la vue `dashboard_suppliers_top5`.")
                 return []
 
             data = [dict(row) for row in rows]
-            print(f"✅ {len(data)} lignes récupérées depuis dashboard_suppliers_top5.")
+            log.info(f"✅ {len(data)} lignes récupérées depuis dashboard_suppliers_top5.")
             return data
 
     except OperationalError as e:
-        print("❌ Erreur de connexion MySQL : vérifie la base ou les vues SQL.")
-        print(f"Détail : {e}")
+        log.error("❌ Erreur de connexion MySQL (dashboard_suppliers_top5).")
+        log.exception(e)
         return []
 
     except SQLAlchemyError as e:
-        print(f"❌ Erreur SQL lors de la lecture de dashboard_suppliers_top5 : {e}")
-        traceback.print_exc()
+        log.error("❌ Erreur SQL lors de la lecture de dashboard_suppliers_top5.")
+        log.exception(e)
         return []
 
     except Exception as e:
-        print(f"⚠️ Erreur inattendue dans get_suppliers_top5() : {e}")
-        traceback.print_exc()
+        log.error(f"⚠️ Erreur inattendue dans get_suppliers_top5() : {e}")
+        log.exception(e)
         return []
 
 
 # ======================================================
-# 🔹 CLI Debug (test manuel)
+# 🔹 CLI Debug (exécution directe)
 # ======================================================
 if __name__ == "__main__":
     print("📊 [Dashboard Suppliers] Diagnostic en cours...\n")
 
-    print("🧾 Vue globale fournisseurs :")
-    global_data = get_suppliers_global()
-    if global_data:
-        for row in global_data:
-            print(f"  - {row['supplier_name']}: {row.get('gross_margin_rate', 'N/A')}% marge")
-    else:
-        print("🚫 Aucune donnée dans la vue globale.")
+    try:
+        # --- Vue globale ---
+        print("🧾 Vue globale fournisseurs :")
+        global_data = get_suppliers_global()
+        if global_data:
+            for row in global_data:
+                name = row.get("supplier_name", "Inconnu")
+                margin = row.get("gross_margin_rate", "N/A")
+                print(f"  - {name:<30} → Marge : {margin}%")
+        else:
+            print("🚫 Aucune donnée dans la vue globale.")
 
-    print("\n🏆 Top 5 Fournisseurs :")
-    top5_data = get_suppliers_top5()
-    if top5_data:
-        for row in top5_data:
-            print(f"  - {row['supplier_name']}: {row.get('total_spent', 0):,.2f} € dépensés")
-    else:
-        print("🚫 Aucune donnée dans le top 5.")
+        # --- Top 5 ---
+        print("\n🏆 Top 5 Fournisseurs :")
+        top5_data = get_suppliers_top5()
+        if top5_data:
+            for i, row in enumerate(top5_data, start=1):
+                name = row.get("supplier_name", "Inconnu")
+                spent = row.get("total_spent", 0)
+                print(f"  {i}. {name:<30} → {spent:,.2f} € dépensés")
+        else:
+            print("🚫 Aucune donnée dans le top 5.")
+
+    except Exception:
+        print("❌ Erreur pendant le diagnostic CLI :")
+        traceback.print_exc()
 
     print("\n✅ Fin du diagnostic dashboard_suppliers.py")

@@ -1,177 +1,172 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
-==========================================================
- Script : backend/scripts/refresh_views.py
-----------------------------------------------------------
+==============================================================
+🧱 Script : refresh_views.py
+--------------------------------------------------------------
 Régénère toutes les vues SQL du dashboard Inpulse-AI Clone.
 
-- Utilisé dans le pipeline (run_pipeline.py)
-- Peut être exécuté manuellement ou via cron
-- Ecrase les vues existantes via CREATE OR REPLACE VIEW
+Utilisé par :
+  - run_pipeline.py (tâches automatiques)
+  - cron jobs (rafraîchissement nocturne)
+  - exécution manuelle via CLI
 
-💡 Les vues générées alimentent les dashboards :
+💡 Ces vues alimentent :
     - Produits top 5
     - Fournisseurs top 5
     - Clients top 5
-    - Totaux et prévisions
-==========================================================
+    - Prévisions (overview / by item)
+    - Historique des pipelines
+==============================================================
 """
 
 import os
 import re
 import sys
-import textwrap
+import traceback
 from sqlalchemy import text, create_engine
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError, OperationalError
 from dotenv import load_dotenv
 
-# ==========================================================
-# Initialisation du contexte et variables d'environnement
-# ==========================================================
-BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if BASE_DIR not in sys.path:
-    sys.path.append(BASE_DIR)
+# ============================================================
+# 🧩 Bloc d’en-tête standard (chemins & environnement)
+# ============================================================
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+BACKEND_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
+PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))
 
-load_dotenv()
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+if "backend" not in sys.modules:
+    import backend  # noqa: F401
 
-# --- Récupération de la connexion ---
+# ============================================================
+# ⚙️ Chargement du fichier .env
+# ============================================================
+dotenv_backend = os.path.join(BACKEND_DIR, ".env")
+dotenv_root = os.path.join(PROJECT_ROOT, ".env")
+
+if os.path.exists(dotenv_backend):
+    load_dotenv(dotenv_backend)
+elif os.path.exists(dotenv_root):
+    load_dotenv(dotenv_root)
+
+# ============================================================
+# 🧮 Construction de l’URL de base de données
+# ============================================================
 DATABASE_URL = os.getenv("DATABASE_URL")
 if not DATABASE_URL:
-    DB_USER = os.getenv("DB_USER", "root")
-    DB_PASSWORD = os.getenv("DB_PASSWORD", "")
-    DB_HOST = os.getenv("DB_HOST", "localhost")
+    DB_USER = os.getenv("DB_USER", "inpulse")
+    DB_PASSWORD = os.getenv("DB_PASSWORD", "SuperMotDePasseAI2025!")
+    DB_HOST = os.getenv("DB_HOST", "127.0.0.1")
     DB_PORT = os.getenv("DB_PORT", "3306")
     DB_NAME = os.getenv("DB_NAME", "inpulse")
     DATABASE_URL = f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 
-# --- Fallback SQLite pour tests offline ---
-if not DATABASE_URL or "mysql" not in DATABASE_URL:
+# Fallback SQLite local
+if not DATABASE_URL.startswith("mysql"):
     DATABASE_URL = "sqlite+pysqlite:///:memory:"
 
-# ==========================================================
-# Création du moteur SQLAlchemy
-# ==========================================================
+# ============================================================
+# 🔗 Création du moteur SQLAlchemy
+# ============================================================
 try:
     engine = create_engine(DATABASE_URL, echo=False, future=True)
+    with engine.connect() as conn:
+        conn.execute(text("SELECT 1"))
+    print(f"✅ Connexion DB OK : {DATABASE_URL}")
 except Exception as e:
-    print(f"❌ Erreur : impossible de créer le moteur SQLAlchemy → {e}")
+    print(f"❌ Impossible de se connecter à la base ({DATABASE_URL}) : {e}")
     sys.exit(1)
 
+# ============================================================
+# 📂 Répertoire contenant les fichiers SQL des vues
+# ============================================================
+VIEWS_DIR = os.path.join(BACKEND_DIR, "sql", "views")
 
-# ==========================================================
-# Définition des vues SQL du dashboard
-# ==========================================================
-SQL_VIEWS = textwrap.dedent("""
-    -- ==============================================
-    -- Vue 1 : Totaux globaux (CA, commandes, clients)
-    -- ==============================================
-    CREATE OR REPLACE VIEW dashboard_totals AS
-    SELECT 
-        SUM(o.total_amount) AS total_sales,
-        COUNT(o.id) AS total_orders,
-        COUNT(DISTINCT o.customer_id) AS total_customers
-    FROM orders o;
+VIEW_FILES = [
+    "dashboard_totals.sql",
+    "dashboard_products_top5.sql",
+    "dashboard_suppliers_top5.sql",
+    "dashboard_customers_top5.sql",
+    "dashboard_forecasts_overview.sql",
+    "dashboard_forecasts_by_item.sql",
+    "dashboard_pipeline_runs.sql",
+]
 
-    -- ==============================================
-    -- Vue 2 : Top 5 produits par chiffre d'affaires
-    -- ==============================================
-    CREATE OR REPLACE VIEW dashboard_products_top5 AS
-    SELECT 
-        m.id AS menu_item_id,
-        m.name AS product_name,
-        ROUND(SUM(oi.total_price), 2) AS total_revenue,
-        COUNT(oi.id) AS total_items_sold
-    FROM menu_items m
-    JOIN order_items oi ON oi.menu_item_id = m.id
-    GROUP BY m.id, m.name
-    ORDER BY total_revenue DESC
-    LIMIT 5;
+# ============================================================
+# 🧠 Lecture des fichiers SQL
+# ============================================================
+def load_sql_view(filepath: str) -> str:
+    """Charge le contenu d’un fichier SQL et nettoie les espaces."""
+    try:
+        with open(filepath, "r", encoding="utf-8") as f:
+            content = f.read().strip()
+        # Nettoyage des commentaires et espaces parasites
+        content = re.sub(r"--.*", "", content)
+        return content.strip()
+    except FileNotFoundError:
+        print(f"⚠️ Fichier introuvable : {filepath}")
+        return ""
+    except Exception as e:
+        print(f"⚠️ Erreur lecture SQL {filepath} : {e}")
+        return ""
 
-    -- ==============================================
-    -- Vue 3 : Top 5 fournisseurs par dépenses totales
-    -- ==============================================
-    CREATE OR REPLACE VIEW dashboard_suppliers_top5 AS
-    SELECT 
-        s.id AS supplier_id,
-        s.name AS supplier_name,
-        ROUND(SUM(p.total_amount), 2) AS total_spent,
-        COUNT(p.id) AS total_purchases
-    FROM suppliers s
-    LEFT JOIN purchases p ON p.supplier_id = s.id
-    GROUP BY s.id, s.name
-    ORDER BY total_spent DESC
-    LIMIT 5;
+# ============================================================
+# 🚀 Rafraîchissement des vues SQL
+# ============================================================
+def refresh_views() -> None:
+    """Supprime et recrée toutes les vues SQL du dashboard."""
+    print("\n🚀 Rafraîchissement des vues SQL du dashboard...\n")
 
-    -- ==============================================
-    -- Vue 4 : Top 5 clients par chiffre d'affaires
-    -- ==============================================
-    CREATE OR REPLACE VIEW dashboard_customers_top5 AS
-    SELECT 
-        c.id AS customer_id,
-        c.name AS customer_name,
-        ROUND(SUM(o.total_amount), 2) AS total_spent,
-        COUNT(o.id) AS total_orders
-    FROM customers c
-    LEFT JOIN orders o ON o.customer_id = c.id
-    GROUP BY c.id, c.name
-    ORDER BY total_spent DESC
-    LIMIT 5;
-
-    -- ==============================================
-    -- Vue 5 : Détail des prévisions de ventes
-    -- ==============================================
-    CREATE OR REPLACE VIEW dashboard_forecasts AS
-    SELECT 
-        f.id AS forecast_id,
-        f.date,
-        f.menu_item_id,
-        m.name AS product_name,
-        ROUND(f.predicted_sales, 2) AS predicted_sales,
-        f.model_version,
-        f.horizon AS forecast_horizon
-    FROM sales_forecasts f
-    LEFT JOIN menu_items m ON f.menu_item_id = m.id
-    ORDER BY f.date DESC, m.name ASC;
-""")
-
-
-# ==========================================================
-# Fonction principale
-# ==========================================================
-def refresh_views():
-    """Rafraîchit toutes les vues SQL du dashboard."""
-    print("🚀 Rafraîchissement des vues SQL du dashboard...\n")
-
-    # Découpe les statements SQL
-    statements = [
-        stmt.strip()
-        for stmt in SQL_VIEWS.split(";")
-        if stmt.strip() and not stmt.strip().startswith("--")
-    ]
-
-    total = len(statements)
     success = 0
+    total = len(VIEW_FILES)
+
+    if not os.path.isdir(VIEWS_DIR):
+        print(f"❌ Dossier des vues introuvable : {VIEWS_DIR}")
+        sys.exit(1)
 
     with engine.begin() as conn:
-        for stmt in statements:
+        for filename in VIEW_FILES:
+            filepath = os.path.join(VIEWS_DIR, filename)
+            sql_content = load_sql_view(filepath)
+
+            if not sql_content:
+                print(f"⏭️  Vue ignorée (vide ou absente) : {filename}")
+                continue
+
+            # Extraire le nom de la vue
+            match = re.search(r"VIEW\s+([a-zA-Z0-9_]+)", sql_content, re.IGNORECASE)
+            view_name = match.group(1) if match else filename.replace(".sql", "")
+
             try:
-                conn.execute(text(stmt))
-                match = re.search(r"VIEW\\s+([a-zA-Z0-9_]+)", stmt, re.IGNORECASE)
-                view_name = match.group(1) if match else "vue_inconnue"
+                # Suppression et création
+                conn.execute(text(f"DROP VIEW IF EXISTS `{view_name}`;"))
+                conn.execute(text(sql_content))
                 print(f"✅ Vue recréée : {view_name}")
                 success += 1
-            except SQLAlchemyError as e:
-                print(f"❌ Erreur SQL ({view_name}) : {e}\n")
+
+            except (OperationalError, SQLAlchemyError) as e:
+                print(f"❌ Erreur SQL ({view_name}) : {e}")
+                traceback.print_exc(limit=1)
+            except Exception as e:
+                print(f"💥 Erreur inattendue ({view_name}) : {e}")
+                traceback.print_exc(limit=1)
 
     print(f"\n🎯 Résumé : {success}/{total} vues mises à jour avec succès.")
+    if success < total:
+        print("⚠️ Certaines vues n’ont pas pu être régénérées.")
 
-
-# ==========================================================
-# Entrée principale
-# ==========================================================
+# ============================================================
+# 🧩 Entrée CLI
+# ============================================================
 if __name__ == "__main__":
     try:
         refresh_views()
+    except KeyboardInterrupt:
+        print("\n🛑 Interruption utilisateur.")
+        sys.exit(130)
     except Exception as e:
-        print(f"💥 Erreur inattendue : {e}")
+        print(f"💥 Erreur critique : {e}")
+        traceback.print_exc()
         sys.exit(1)

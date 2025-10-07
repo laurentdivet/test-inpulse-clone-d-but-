@@ -1,15 +1,17 @@
 """
+============================================================
 Modèle : MenuItem
-----------------------------------------
+------------------------------------------------------------
 Représente un produit vendable (ex : Pizza Margherita, Tiramisu...).
 Connecté à sa recette, ses ventes, ses prévisions et son fournisseur.
+============================================================
 """
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import func
+from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from db import Base
+from backend.db import Base
 
 
 class MenuItem(Base):
@@ -28,7 +30,15 @@ class MenuItem(Base):
         nullable=False,
         unique=True,
         index=True,
-        comment="Nom commercial du produit (ex: Pizza Margherita)",
+        comment="Nom commercial du produit (ex : Pizza Margherita)",
+    )
+
+    ean: Mapped[str | None] = mapped_column(
+        sa.String(20),
+        nullable=True,
+        unique=True,
+        index=True,
+        comment="Code-barres EAN/UPC du produit (optionnel, pour import POS/API)",
     )
 
     category: Mapped[str | None] = mapped_column(
@@ -40,7 +50,7 @@ class MenuItem(Base):
     selling_price: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
-        server_default="0.0",
+        server_default=text("0.0"),
         comment="Prix de vente TTC (€)",
     )
 
@@ -61,24 +71,26 @@ class MenuItem(Base):
         comment="Fournisseur principal de ce produit",
     )
 
+    # === Métadonnées ===
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
+        nullable=False,
         server_default=func.current_timestamp(),
         comment="Date de création du produit",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         comment="Dernière mise à jour du produit",
     )
 
     # === Relations ORM ===
     recipe: Mapped["Recipe"] = relationship(
         "Recipe",
-        back_populates="menu_item",   # ✅ cohérence avec Recipe.menu_item
-        uselist=False,                # 1 produit → 1 recette unique
+        back_populates="menu_item",
+        uselist=False,
         lazy="joined",
         doc="Recette associée à ce produit vendable.",
     )
@@ -119,7 +131,7 @@ class MenuItem(Base):
         back_populates="menu_item",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Détails des prévisions (ex : météo, jour, canal).",
+        doc="Détails des prévisions (ventes journalières, météo, etc.).",
     )
 
     # === Méthodes utilitaires ===
@@ -127,9 +139,11 @@ class MenuItem(Base):
         """Calcule le coût total de production basé sur la recette associée."""
         if not self.recipe or not getattr(self.recipe, "recipe_ingredients", None):
             return 0.0
-
-        total = sum(ri.total_cost() for ri in self.recipe.recipe_ingredients)
-        return round(total, 2)
+        try:
+            total = sum(ri.total_cost() for ri in self.recipe.recipe_ingredients)
+            return round(total, 2)
+        except Exception:
+            return 0.0
 
     def gross_margin(self) -> float:
         """Calcule la marge brute (€) = prix de vente - coût recette."""
@@ -148,16 +162,21 @@ class MenuItem(Base):
         return {
             "id": self.id,
             "name": self.name,
+            "ean": self.ean,
             "category": self.category,
             "selling_price": self.selling_price,
             "recipe_cost": self.compute_recipe_cost(),
             "gross_margin": self.gross_margin(),
             "gross_margin_rate": self.gross_margin_rate(),
+            "supplier_id": self.supplier_id,
+            "recipe_id": self.recipe_id,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
-    # === Représentation ===
     def __repr__(self):
         return (
-            f"<MenuItem(id={self.id}, name='{self.name}', category='{self.category}', "
-            f"price={self.selling_price}, supplier_id={self.supplier_id}, recipe_id={self.recipe_id})>"
+            f"<MenuItem(id={self.id}, name='{self.name}', ean='{self.ean}', "
+            f"category='{self.category}', price={self.selling_price}, "
+            f"supplier_id={self.supplier_id}, recipe_id={self.recipe_id})>"
         )

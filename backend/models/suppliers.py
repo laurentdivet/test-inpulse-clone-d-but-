@@ -1,20 +1,28 @@
 """
+============================================================
 Modèle : Supplier
-----------------------------------------
+------------------------------------------------------------
 Représente un fournisseur (ex : Maraîcher Paris, Boucherie Rungis...).
 Chaque fournisseur peut fournir plusieurs ingrédients, produits,
 commandes et achats. Sert de source principale pour les flux d’achat.
+============================================================
 """
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import func
+from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from db import Base
+from backend.db import Base
 
 
 class Supplier(Base):
     __tablename__ = "suppliers"
+    __table_args__ = (
+        sa.UniqueConstraint("name", name="uq_supplier_name"),
+        sa.Index("ix_supplier_name", "name"),
+        sa.Index("ix_supplier_city", "city"),
+        sa.Index("ix_supplier_country", "country"),
+    )
 
     # === Colonnes principales ===
     id: Mapped[int] = mapped_column(
@@ -29,12 +37,19 @@ class Supplier(Base):
         nullable=False,
         unique=True,
         index=True,
-        comment="Nom commercial du fournisseur (ex: Maraîcher Paris)",
+        comment="Nom commercial du fournisseur (ex : Maraîcher Paris)",
+    )
+
+    contact_name: Mapped[str | None] = mapped_column(
+        sa.String(255),
+        nullable=True,
+        comment="Nom du contact principal chez le fournisseur",
     )
 
     email: Mapped[str | None] = mapped_column(
         sa.String(255),
         nullable=True,
+        index=True,
         comment="Adresse e-mail principale du fournisseur",
     )
 
@@ -47,7 +62,13 @@ class Supplier(Base):
     address: Mapped[str | None] = mapped_column(
         sa.String(255),
         nullable=True,
-        comment="Adresse postale du fournisseur",
+        comment="Adresse postale complète du fournisseur",
+    )
+
+    postal_code: Mapped[str | None] = mapped_column(
+        sa.String(20),
+        nullable=True,
+        comment="Code postal du fournisseur",
     )
 
     city: Mapped[str | None] = mapped_column(
@@ -59,29 +80,35 @@ class Supplier(Base):
     country: Mapped[str] = mapped_column(
         sa.String(100),
         nullable=False,
-        server_default="France",
+        server_default=text("'France'"),
         comment="Pays du fournisseur",
+    )
+
+    siret: Mapped[str | None] = mapped_column(
+        sa.String(20),
+        nullable=True,
+        index=True,
+        comment="Numéro SIRET (identifiant légal en France)",
     )
 
     is_active: Mapped[bool] = mapped_column(
         sa.Boolean().with_variant(mysql.TINYINT(1), "mysql"),
         nullable=False,
-        server_default=sa.text("1"),
+        server_default=text("1"),
         comment="Indique si le fournisseur est actif (1) ou désactivé (0)",
     )
 
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
-        server_default=func.current_timestamp(),
         nullable=False,
+        server_default=func.current_timestamp(),
         comment="Date de création de l'enregistrement fournisseur",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
         nullable=False,
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         comment="Date de dernière mise à jour du fournisseur",
     )
 
@@ -91,7 +118,14 @@ class Supplier(Base):
         back_populates="supplier",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Ingrédients fournis par ce fournisseur",
+        doc="Ingrédients fournis par ce fournisseur.",
+    )
+
+    menu_items: Mapped[list["MenuItem"]] = relationship(
+        "MenuItem",
+        back_populates="supplier",
+        lazy="selectin",
+        doc="Produits vendables liés à ce fournisseur.",
     )
 
     purchases: Mapped[list["Purchase"]] = relationship(
@@ -99,7 +133,7 @@ class Supplier(Base):
         back_populates="supplier",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Achats effectués auprès de ce fournisseur",
+        doc="Achats effectués auprès de ce fournisseur.",
     )
 
     supplier_orders: Mapped[list["SupplierOrder"]] = relationship(
@@ -107,7 +141,7 @@ class Supplier(Base):
         back_populates="supplier",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Commandes fournisseurs associées",
+        doc="Commandes fournisseurs associées.",
     )
 
     supplier_items: Mapped[list["SupplierItem"]] = relationship(
@@ -115,49 +149,47 @@ class Supplier(Base):
         back_populates="supplier",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Articles proposés par ce fournisseur",
-    )
-
-    menu_items: Mapped[list["MenuItem"]] = relationship(
-        "MenuItem",
-        back_populates="supplier",
-        lazy="selectin",
-        doc="Produits vendables associés à ce fournisseur",
+        doc="Articles proposés par ce fournisseur (catalogue).",
     )
 
     # === Méthodes utilitaires ===
     def full_address(self) -> str:
         """Retourne une adresse complète sous forme lisible."""
-        parts = [self.address, self.city, self.country]
-        return ", ".join([p for p in parts if p])
+        parts = [self.address, self.postal_code, self.city, self.country]
+        return ", ".join(p for p in parts if p)
 
     def activate(self) -> None:
-        """Active le fournisseur (is_active=True)."""
+        """Active le fournisseur."""
         self.is_active = True
 
     def deactivate(self) -> None:
-        """Désactive le fournisseur (is_active=False)."""
+        """Désactive le fournisseur."""
         self.is_active = False
 
     def as_dict(self) -> dict:
-        """Retourne une représentation simplifiée pour API / Dashboard."""
+        """Retourne une représentation complète pour API / Dashboard."""
         return {
             "id": self.id,
             "name": self.name,
+            "contact_name": self.contact_name,
             "email": self.email,
             "phone": self.phone,
             "address": self.address,
+            "postal_code": self.postal_code,
             "city": self.city,
             "country": self.country,
+            "siret": self.siret,
             "is_active": self.is_active,
+            "full_address": self.full_address(),
+            "ingredient_count": len(self.ingredients or []),
+            "menu_item_count": len(self.menu_items or []),
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
-    # === Représentation ===
     def __repr__(self) -> str:
         return (
             f"<Supplier(id={self.id}, name='{self.name}', "
-            f"email='{self.email}', phone='{self.phone}', "
-            f"city='{self.city}', active={self.is_active})>"
+            f"city='{self.city}', country='{self.country}', "
+            f"email='{self.email}', active={self.is_active})>"
         )

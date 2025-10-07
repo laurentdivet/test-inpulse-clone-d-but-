@@ -1,67 +1,63 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
 ===============================================================
 📦 Module : backend/db.py
 ---------------------------------------------------------------
 Connexion MySQL via SQLAlchemy + gestion robuste de l'environnement.
-Chargement automatique du fichier .env (backend/ ou racine).
-Vérifie automatiquement la connexion à la base au démarrage.
-Compatible développement, tests et production.
+- Charge automatiquement le bon fichier .env (priorité backend/.env)
+- Vérifie la connexion à la base au démarrage
+- Fournit une session unique (SessionLocal)
+- Déclare une seule instance de Base pour tous les modèles ORM
 ===============================================================
 """
 
 import os
+import sys
 import urllib.parse
 from sqlalchemy import create_engine, text
-from sqlalchemy.orm import sessionmaker, declarative_base
+from sqlalchemy.orm import sessionmaker, declarative_base, Session
 from dotenv import load_dotenv
 
+# ============================================================
+# 🧱 Préparation et import environnement
+# ============================================================
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))           # backend/
+PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, ".."))    # racine projet
 
-# =========================================================
-# 🔹 Chargement des variables d’environnement
-# =========================================================
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-ROOT_DIR = os.path.abspath(os.path.join(BASE_DIR, os.pardir))
 ENV_BACKEND = os.path.join(BASE_DIR, ".env")
-ENV_ROOT = os.path.join(ROOT_DIR, ".env")
+ENV_ROOT = os.path.join(PROJECT_ROOT, ".env")
 
+env_source = None
 if os.path.exists(ENV_BACKEND):
-    load_dotenv(ENV_BACKEND)
+    load_dotenv(ENV_BACKEND, override=True)
     env_source = ENV_BACKEND
 elif os.path.exists(ENV_ROOT):
-    load_dotenv(ENV_ROOT)
+    load_dotenv(ENV_ROOT, override=True)
     env_source = ENV_ROOT
-else:
-    env_source = None
-    print("⚠️  Aucun fichier .env trouvé (backend/ ou racine). "
-          "Les variables système seront utilisées.")
 
 if env_source:
     print(f"🔎 Variables d’environnement chargées depuis : {env_source}")
+else:
+    print("⚠️  Aucun fichier .env trouvé — les variables système seront utilisées.")
 
-# =========================================================
-# 🔹 Lecture et validation des variables
-# =========================================================
-DB_USER = os.getenv("DB_USER", "inpulse_user").strip()
+# ============================================================
+# 🧩 Configuration de la connexion MySQL
+# ============================================================
+DB_USER = os.getenv("DB_USER", "inpulse").strip()
 DB_PASSWORD = os.getenv("DB_PASSWORD", "SuperMotDePasseAI2025!").strip()
 DB_HOST = os.getenv("DB_HOST", "127.0.0.1").strip()
 DB_PORT = os.getenv("DB_PORT", "3306").strip()
 DB_NAME = os.getenv("DB_NAME", "inpulse").strip()
 DEBUG = os.getenv("DEBUG", "false").lower() in ("1", "true", "yes")
 
-DATABASE_URL = os.getenv("DATABASE_URL", "mysql+pymysql://inpulse_user:SuperMotDePasseAI2025!@127.0.0.1:3306/inpulse").strip()
+# Encodage sûr du mot de passe
+safe_password = urllib.parse.quote_plus(DB_PASSWORD)
 
-
-# =========================================================
-# 🔹 Construction automatique du DATABASE_URL si absent
-# =========================================================
-if not DATABASE_URL:
-    if DB_USER and DB_NAME:
-        safe_password = urllib.parse.quote_plus(DB_PASSWORD)
-        DATABASE_URL = f"mysql+pymysql://{DB_USER}:{safe_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
-    else:
-        print("⚠️  Variables MySQL incomplètes — fallback en SQLite (mode test).")
-        DATABASE_URL = "sqlite+pysqlite:///:memory:"
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    f"mysql+pymysql://{DB_USER}:{safe_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+).strip()
 
 if not DATABASE_URL:
     raise ValueError(
@@ -69,25 +65,30 @@ if not DATABASE_URL:
         "➡️ Vérifie ton .env ou ta configuration MySQL."
     )
 
-# =========================================================
-# 🔹 Création du moteur SQLAlchemy
-# =========================================================
+# ============================================================
+# 🧱 Déclaration de Base (avant tout import modèle)
+# ============================================================
+Base = declarative_base()  # ✅ Corrige ton erreur "NoneType takes no arguments"
+
+# ============================================================
+# ⚙️ Création du moteur SQLAlchemy
+# ============================================================
 try:
     engine = create_engine(
         DATABASE_URL,
-        echo=DEBUG,                # Active les logs SQL si DEBUG=true
-        pool_pre_ping=True,        # Vérifie les connexions cassées
-        pool_recycle=3600,         # Recycle toutes les heures (MySQL best practice)
-        pool_size=10,              # Taille du pool
-        max_overflow=20,           # Connexions temporaires max
-        future=True,               # API SQLAlchemy 2.x
+        echo=DEBUG,
+        pool_pre_ping=True,
+        pool_recycle=3600,
+        pool_size=10,
+        max_overflow=20,
+        future=True,
     )
 except Exception as e:
     raise RuntimeError(f"❌ Erreur lors de la création du moteur SQLAlchemy : {e}")
 
-# =========================================================
-# 🔹 Vérification automatique de la connexion
-# =========================================================
+# ============================================================
+# 🔍 Vérification de la connexion à la base
+# ============================================================
 try:
     with engine.connect() as conn:
         conn.execute(text("SELECT 1"))
@@ -98,23 +99,22 @@ except Exception as e:
     print("   DB_USER, DB_PASSWORD, DB_HOST, DB_PORT, DB_NAME")
     raise SystemExit(1)
 
-# =========================================================
-# 🔹 Session & Base ORM
-# =========================================================
+# ============================================================
+# 🧩 Session SQLAlchemy
+# ============================================================
 SessionLocal = sessionmaker(
     bind=engine,
     autocommit=False,
     autoflush=False,
     future=True,
 )
-Base = declarative_base()
 
-# =========================================================
-# 🔹 Dépendance standard pour FastAPI
-# =========================================================
-def get_db():
+# ============================================================
+# 🧰 Dépendance standard pour FastAPI / scripts
+# ============================================================
+def get_db() -> Session:
     """
-    Fournit une session SQLAlchemy pour les routes FastAPI.
+    Fournit une session SQLAlchemy pour FastAPI ou scripts.
 
     Exemple :
         @router.get("/items")
@@ -127,15 +127,16 @@ def get_db():
     finally:
         db.close()
 
-# =========================================================
-# 🔹 Mode exécution directe (debug / init)
-# =========================================================
+# ============================================================
+# 🧪 Mode exécution directe (debug / init)
+# ============================================================
 if __name__ == "__main__":
-    print("🔧 Initialisation de la base de données...")
+    print("🔧 Initialisation du schéma de la base...")
     try:
-        # Import différé pour éviter les boucles circulaires
-        from backend import models  
+        # Import différé : évite les boucles circulaires
+        from backend import models
+
         Base.metadata.create_all(bind=engine)
         print(f"✅ Base initialisée avec succès sur : {DATABASE_URL}")
     except Exception as e:
-        print(f"❌ Erreur d’initialisation de la base : {e}")
+        print(f"💥 Erreur d’initialisation de la base : {e}")

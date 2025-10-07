@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
-Script : insert_weather.py
---------------------------
-Récupère les données météo depuis l’API OpenWeather
-et les insère dans la table `weather_data`.
+==============================================================
+🌦️ Script : insert_weather.py
+--------------------------------------------------------------
+Récupère les données météo actuelles depuis l’API OpenWeather
+et les insère dans la table SQLAlchemy `weather_data`.
 
-Utilisation :
-    python backend/scripts/insert_weather.py
+⚙️ Étapes :
+1️⃣ Chargement des variables d’environnement (.env)
+2️⃣ Requête API OpenWeather (endpoint /weather)
+3️⃣ Transformation en dictionnaire normalisé
+4️⃣ Insertion unique dans la base MySQL via SQLAlchemy
+
+💡 Utilisation :
+    PYTHONPATH=. python3 backend/scripts/insert_weather.py
+==============================================================
 """
 
 import os
@@ -15,17 +24,28 @@ import requests
 from datetime import datetime
 from dotenv import load_dotenv
 
-# === Préparer l’environnement ===
-CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-BACKEND_DIR = os.path.abspath(os.path.join(CURRENT_DIR, ".."))
+# ============================================================
+# 🧩 Bloc d’en-tête standard (anti-doublon & imports robustes)
+# ============================================================
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+BACKEND_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
+PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))
+
 if BACKEND_DIR not in sys.path:
-    sys.path.append(BACKEND_DIR)
+    sys.path.insert(0, BACKEND_DIR)
+if "backend" not in sys.modules:
+    import backend  # noqa: F401
 
-from db import SessionLocal
-from models.weather_data import WeatherData
+# ============================================================
+# ⚙️ Chargement des variables d’environnement
+# ============================================================
+dotenv_backend = os.path.join(BACKEND_DIR, ".env")
+dotenv_root = os.path.join(PROJECT_ROOT, ".env")
 
-# === Charger les variables d’environnement ===
-load_dotenv()
+if os.path.exists(dotenv_backend):
+    load_dotenv(dotenv_backend)
+elif os.path.exists(dotenv_root):
+    load_dotenv(dotenv_root)
 
 OPENWEATHER_API_KEY = os.getenv("OPENWEATHER_API_KEY")
 LOCATION = os.getenv("WEATHER_LOCATION", "Paris,FR")  # valeur par défaut
@@ -33,15 +53,22 @@ UNITS = os.getenv("WEATHER_UNITS", "metric")  # °C, km/h, etc.
 LANG = os.getenv("WEATHER_LANG", "fr")
 
 if not OPENWEATHER_API_KEY:
-    print("❌ Clé API OpenWeather manquante. Ajoute-la dans ton fichier .env :")
-    print("   OPENWEATHER_API_KEY=ta_cle_api")
+    print("❌ Clé API OpenWeather manquante.")
+    print("   ➜ Ajoute-la dans ton fichier .env : OPENWEATHER_API_KEY=ta_cle_api")
     sys.exit(1)
 
-# === Endpoint OpenWeather ===
+# ============================================================
+# 📦 Imports internes du backend
+# ============================================================
+from backend.db import SessionLocal
+from backend.models.weather_data import WeatherData
+
 API_URL = "https://api.openweathermap.org/data/2.5/weather"
 
-
-def fetch_weather_data(location: str):
+# ============================================================
+# 🌤️ Récupération des données météo
+# ============================================================
+def fetch_weather_data(location: str) -> dict | None:
     """Récupère les données météo pour une localisation donnée."""
     params = {
         "q": location,
@@ -51,13 +78,22 @@ def fetch_weather_data(location: str):
     }
 
     print(f"🌦️  Récupération des données météo pour {location}...")
-    response = requests.get(API_URL, params=params)
 
-    if response.status_code != 200:
-        print(f"❌ Erreur API OpenWeather ({response.status_code}): {response.text}")
+    try:
+        response = requests.get(API_URL, params=params, timeout=15)
+        response.raise_for_status()
+    except requests.exceptions.Timeout:
+        print("⏳ Erreur : délai d’attente dépassé pour OpenWeather API.")
+        return None
+    except requests.exceptions.RequestException as e:
+        print(f"❌ Erreur de requête API : {e}")
         return None
 
     data = response.json()
+    if "main" not in data or "weather" not in data:
+        print("⚠️ Réponse API inattendue ou incomplète.")
+        return None
+
     weather_info = {
         "date": datetime.utcnow().date(),
         "location": location,
@@ -65,16 +101,25 @@ def fetch_weather_data(location: str):
         "temp_min": data["main"].get("temp_min"),
         "temp_max": data["main"].get("temp_max"),
         "humidity": data["main"].get("humidity"),
-        "rain_mm": data.get("rain", {}).get("1h", 0.0) or data.get("rain", {}).get("3h", 0.0) or 0.0,
+        "rain_mm": (
+            data.get("rain", {}).get("1h")
+            or data.get("rain", {}).get("3h")
+            or 0.0
+        ),
         "wind_speed": data.get("wind", {}).get("speed", 0.0),
-        "weather_desc": data["weather"][0].get("description", "").capitalize(),
+        "weather_desc": (
+            data.get("weather", [{}])[0].get("description", "").capitalize()
+        ),
     }
 
     print(f"✅ Données récupérées : {weather_info}")
     return weather_info
 
 
-def insert_weather_to_db(weather_info: dict):
+# ============================================================
+# 💾 Insertion en base de données
+# ============================================================
+def insert_weather_to_db(weather_info: dict) -> None:
     """Insère un enregistrement météo dans la base MySQL."""
     if not weather_info:
         print("⚠️ Aucune donnée météo à insérer.")
@@ -82,7 +127,7 @@ def insert_weather_to_db(weather_info: dict):
 
     db = SessionLocal()
     try:
-        # Vérifier si les données existent déjà pour cette date + ville
+        # Vérifier si des données existent déjà pour cette date + ville
         existing = (
             db.query(WeatherData)
             .filter(
@@ -96,7 +141,7 @@ def insert_weather_to_db(weather_info: dict):
             print(f"↔️ Données déjà présentes pour {weather_info['location']} ({weather_info['date']}).")
             return
 
-        # Créer un nouvel enregistrement
+        # Création du nouvel enregistrement
         record = WeatherData(**weather_info)
         db.add(record)
         db.commit()
@@ -109,6 +154,21 @@ def insert_weather_to_db(weather_info: dict):
         db.close()
 
 
-if __name__ == "__main__":
+# ============================================================
+# 🚀 Main CLI
+# ============================================================
+def main() -> dict:
+    """Point d’entrée pour exécution standalone ou via pipeline."""
     weather = fetch_weather_data(LOCATION)
-    insert_weather_to_db(weather)
+    if weather:
+        insert_weather_to_db(weather)
+        return {"location": LOCATION, "status": "success", "data": weather}
+    else:
+        return {"location": LOCATION, "status": "failed"}
+
+# ============================================================
+# 🧪 Exécution directe
+# ============================================================
+if __name__ == "__main__":
+    result = main()
+    print(f"\n📊 Résumé : {result}")

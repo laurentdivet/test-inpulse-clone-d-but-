@@ -1,15 +1,31 @@
-# backend/main.py
+#!/usr/bin/env python3
+# ============================================================
+# 🌐 backend/main.py — Point d’entrée FastAPI principal
+# ============================================================
+
 import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
-# === Chargement de l'environnement ===
-load_dotenv()
+# === Chargement de l'environnement (.env racine ou backend) ===
+dotenv_backend = os.path.join(os.path.dirname(__file__), ".env")
+dotenv_root = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env")
+if os.path.exists(dotenv_backend):
+    load_dotenv(dotenv_backend)
+elif os.path.exists(dotenv_root):
+    load_dotenv(dotenv_root)
 
 # === Import DB ===
-# ✅ main.py est dans le dossier backend → import direct sans “backend.”
+# ✅ main.py est dans backend → import direct sans “backend.”
 from db import Base, engine
+
+# === Création des tables (dev uniquement) ===
+# ⚠️ En production, Alembic gère les migrations
+try:
+    Base.metadata.create_all(bind=engine)
+except Exception as e:
+    print(f"⚠️ Impossible de créer les tables (Alembic gère en prod) : {e}")
 
 # === Import Routers ===
 from api.routers import (
@@ -19,21 +35,25 @@ from api.routers import (
     forecast,
     dashboard,
     admin,
-    purchase_reco,  # ✅ si tu veux intégrer le calcul des besoins
+    purchase_reco,   # 💡 Calcul automatique des besoins fournisseurs
 )
+from api.routes.pipeline import router as pipeline_router  # ✅ API Pipeline complet
 
-# === Création des tables (dev only) ===
-# ⚠️ En production, Alembic gère les migrations
-Base.metadata.create_all(bind=engine)
+# === Import Scheduler ===
+from services.scheduler import start_scheduler
 
-# === Initialisation FastAPI ===
+# ============================================================
+# 🚀 Initialisation de l’application FastAPI
+# ============================================================
 app = FastAPI(
     title="Inpulse AI Clone",
-    description="Backend API for sales forecasting and supplier management",
+    description="Backend API pour prévision des ventes, gestion fournisseurs et automatisation Inpulse-style.",
     version="1.0.0",
 )
 
-# === Middleware CORS ===
+# ============================================================
+# 🔒 Middleware CORS
+# ============================================================
 allowed_origins = os.getenv("CORS_ORIGINS", "*")
 origins = [origin.strip() for origin in allowed_origins.split(",")] if allowed_origins else ["*"]
 
@@ -45,7 +65,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# === Inclusion des routers ===
+# ============================================================
+# 🧩 Inclusion des Routers
+# ============================================================
 app.include_router(auth.router, prefix="/auth", tags=["Auth"])
 app.include_router(sales.router, prefix="/sales", tags=["Sales"])
 app.include_router(suppliers.router, prefix="/suppliers", tags=["Suppliers"])
@@ -53,37 +75,51 @@ app.include_router(forecast.router, prefix="/forecast", tags=["Forecast"])
 app.include_router(dashboard.router, prefix="/dashboard", tags=["Dashboard"])
 app.include_router(admin.router, prefix="/admin", tags=["Admin"])
 app.include_router(purchase_reco.router, prefix="/purchase", tags=["PurchaseReco"])
+app.include_router(pipeline_router, prefix="/pipeline", tags=["Pipeline"])  # ✅ ajout pipeline API
 
-# === Events ===
+# ============================================================
+# ⚙️ Événements d’application
+# ============================================================
 @app.on_event("startup")
 async def startup_event():
-    print("✅ Application démarrée et base de données initialisée.")
+    print("✅ Application FastAPI démarrée.")
+    try:
+        start_scheduler()
+        print("🕒 Scheduler de pipeline lancé avec succès.")
+    except Exception as e:
+        print(f"⚠️ Scheduler non démarré : {e}")
 
 @app.on_event("shutdown")
 async def shutdown_event():
     print("🛑 Application arrêtée proprement.")
 
-# === Healthcheck ===
-@app.get("/ping")
+# ============================================================
+# 🩺 Endpoints généraux
+# ============================================================
+@app.get("/ping", tags=["Health"])
 async def ping():
+    """Endpoint de test rapide (ping/pong)."""
     return {"status": "ok", "message": "pong"}
 
-# === Status général ===
-@app.get("/status")
+@app.get("/status", tags=["Health"])
 async def status():
+    """Retourne les informations de statut global."""
     return {
         "app": "Inpulse AI Clone",
         "version": "1.0.0",
         "database": os.getenv("DB_NAME", "not-set"),
-        "env": os.getenv("ENV", "development"),
+        "environment": os.getenv("ENV", "development"),
+        "scheduler_enabled": True,
     }
 
-# === Lancement local ===
+# ============================================================
+# ▶️ Lancement local (dev only)
+# ============================================================
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(
-        "main:app",   # ✅ tu lances depuis le dossier backend directement
+        "main:app",            # ✅ lancer depuis le dossier backend
         host="0.0.0.0",
         port=int(os.getenv("PORT", 8000)),
-        reload=True,  # ⚠️ à désactiver en production
+        reload=True,           # ⚠️ à désactiver en production
     )

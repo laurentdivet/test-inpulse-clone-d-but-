@@ -1,20 +1,27 @@
 """
+============================================================
 Modèle : RecipeIngredient
-----------------------------------------
+------------------------------------------------------------
 Table de liaison entre Recipe et Ingredient.
 Indique la quantité de chaque ingrédient utilisée dans une recette,
 et son coût réel tenant compte du taux de perte (%).
+============================================================
 """
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import func
+from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from db import Base
+from backend.db import Base
 
 
 class RecipeIngredient(Base):
     __tablename__ = "recipe_ingredients"
+    __table_args__ = (
+        sa.UniqueConstraint("recipe_id", "ingredient_id", name="uq_recipe_ingredient_unique"),
+        sa.Index("ix_recipeingredient_recipe_id", "recipe_id"),
+        sa.Index("ix_recipeingredient_ingredient_id", "ingredient_id"),
+    )
 
     # === Colonnes principales ===
     id: Mapped[int] = mapped_column(
@@ -43,21 +50,21 @@ class RecipeIngredient(Base):
     quantity: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
-        server_default="0",
+        server_default=text("0.0"),
         comment="Quantité utilisée de cet ingrédient dans la recette",
     )
 
     unit: Mapped[str] = mapped_column(
         sa.String(50),
         nullable=False,
-        server_default="g",
+        server_default=text("'g'"),
         comment="Unité de mesure (ex : g, L, pièce)",
     )
 
     waste_rate: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
-        server_default="0",
+        server_default=text("0.0"),
         comment="Taux de perte (ex : 5 pour 5%) appliqué au coût total",
     )
 
@@ -71,8 +78,7 @@ class RecipeIngredient(Base):
     updated_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         comment="Date de dernière modification",
     )
 
@@ -95,8 +101,8 @@ class RecipeIngredient(Base):
     def total_cost(self) -> float:
         """
         Calcule le coût total de cet ingrédient dans la recette :
-        (coût unitaire * quantité) × (1 + taux de perte / 100)
-        Retourne 0.0 si les données sont incomplètes.
+        (coût unitaire × quantité) × (1 + taux de perte / 100)
+        Retourne 0.0 si les données sont incomplètes ou invalides.
         """
         try:
             cost_unit = float(getattr(self.ingredient, "cost", 0.0) or 0.0)
@@ -105,17 +111,20 @@ class RecipeIngredient(Base):
             total = cost_unit * qty * waste_factor
             return round(total, 2)
         except Exception as e:
-            print(f"[WARN] Erreur coût ingrédient (recipe_id={self.recipe_id}): {e}")
+            print(
+                f"[WARN] Erreur de calcul coût ingrédient "
+                f"(recipe_id={self.recipe_id}, ingredient_id={self.ingredient_id}): {e}"
+            )
             return 0.0
 
     def as_dict(self) -> dict:
-        """Retourne un dictionnaire lisible pour API / dashboard."""
+        """Retourne une représentation lisible pour API / dashboard."""
         return {
             "id": self.id,
             "recipe_id": self.recipe_id,
             "ingredient_id": self.ingredient_id,
             "ingredient_name": getattr(self.ingredient, "name", None),
-            "ingredient_cost": getattr(self.ingredient, "cost", None),
+            "ingredient_cost": getattr(self.ingredient, "cost", 0.0),
             "quantity": self.quantity,
             "unit": self.unit,
             "waste_rate": self.waste_rate,
@@ -124,7 +133,6 @@ class RecipeIngredient(Base):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
-    # === Représentation ===
     def __repr__(self) -> str:
         return (
             f"<RecipeIngredient(id={self.id}, recipe_id={self.recipe_id}, "

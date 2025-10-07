@@ -1,20 +1,27 @@
 """
+============================================================
 Modèle : Ingredient
-----------------------------------------
+------------------------------------------------------------
 Représente un ingrédient de base utilisé dans les recettes.
 Chaque ingrédient peut provenir d’un fournisseur
 et être lié à plusieurs recettes via RecipeIngredient.
+============================================================
 """
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import func
+from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from db import Base
+from backend.db import Base
 
 
 class Ingredient(Base):
     __tablename__ = "ingredients"
+    __table_args__ = (
+        sa.UniqueConstraint("name", name="uq_ingredient_name"),
+        sa.Index("ix_ingredient_name", "name"),
+        sa.Index("ix_ingredient_supplier_id", "supplier_id"),
+    )
 
     # === Colonnes principales ===
     id: Mapped[int] = mapped_column(
@@ -35,21 +42,21 @@ class Ingredient(Base):
     unit: Mapped[str] = mapped_column(
         sa.String(50),
         nullable=False,
-        server_default="g",
-        comment="Unité de mesure de l’ingrédient (ex : g, L, pièce)",
+        server_default=text("'g'"),
+        comment="Unité de mesure (ex : g, L, pièce)",
     )
 
     quantity: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
-        server_default="0",
+        server_default=text("0.0"),
         comment="Quantité disponible en stock (selon l’unité de mesure)",
     )
 
     cost: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
-        server_default="0",
+        server_default=text("0.0"),
         comment="Coût unitaire (en EUR par unité de mesure)",
     )
 
@@ -65,7 +72,7 @@ class Ingredient(Base):
         sa.ForeignKey("suppliers.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
-        comment="Fournisseur principal associé à l’ingrédient",
+        comment="Fournisseur principal associé à cet ingrédient",
     )
 
     # === Métadonnées ===
@@ -79,8 +86,7 @@ class Ingredient(Base):
     updated_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         comment="Date de dernière mise à jour de l’ingrédient",
     )
 
@@ -102,18 +108,28 @@ class Ingredient(Base):
 
     # === Méthodes utilitaires ===
     def total_value(self) -> float:
-        """Retourne la valeur totale du stock pour cet ingrédient (quantité × coût)."""
+        """
+        Retourne la valeur totale du stock pour cet ingrédient :
+        (quantité × coût unitaire), arrondie à 2 décimales.
+        """
         try:
-            return round((self.quantity or 0.0) * (self.cost or 0.0), 2)
+            return round((float(self.quantity or 0.0)) * (float(self.cost or 0.0)), 2)
         except Exception:
             return 0.0
 
     def formatted_cost(self) -> str:
-        """Retourne une version lisible du coût (ex : '2.50 €/kg')."""
-        return f"{self.cost:.2f} €/ {self.unit}"
+        """
+        Retourne une version lisible du coût unitaire (ex : '2.50 €/kg').
+        Si l’unité est absente ou invalide, affiche simplement '€/u'.
+        """
+        try:
+            unit_display = self.unit.strip() if self.unit else "u"
+            return f"{self.cost:.2f} €/{unit_display}"
+        except Exception:
+            return "0.00 €/u"
 
     def as_dict(self) -> dict:
-        """Retourne une représentation simplifiée pour API, dashboard ou export CSV."""
+        """Retourne une représentation sérialisable pour API / dashboard / export CSV."""
         return {
             "id": self.id,
             "name": self.name,
@@ -123,12 +139,12 @@ class Ingredient(Base):
             "formatted_cost": self.formatted_cost(),
             "allergen": self.allergen,
             "supplier_id": self.supplier_id,
+            "supplier_name": getattr(self.supplier, "name", None),
             "total_value": self.total_value(),
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
-    # === Représentation ===
     def __repr__(self) -> str:
         return (
             f"<Ingredient(id={self.id}, name='{self.name}', unit='{self.unit}', "
