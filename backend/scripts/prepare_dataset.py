@@ -23,7 +23,7 @@ from datetime import datetime
 from dotenv import load_dotenv
 
 # ============================================================
-# 🧩 Bloc d’en-tête standard (anti-doublon & environnement)
+# 🧩 Bloc d’en-tête standard
 # ============================================================
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))          # backend/scripts
 BACKEND_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))    # backend
@@ -31,14 +31,15 @@ PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))  # racine projet
 
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
-if "backend" not in sys.modules:
-    import backend  # noqa: F401
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
 # ============================================================
-# ⚙️ Chargement des variables d’environnement
+# ⚙️ Chargement .env
 # ============================================================
 dotenv_backend = os.path.join(BACKEND_DIR, ".env")
 dotenv_root = os.path.join(PROJECT_ROOT, ".env")
+
 if os.path.exists(dotenv_backend):
     load_dotenv(dotenv_backend)
 elif os.path.exists(dotenv_root):
@@ -50,23 +51,22 @@ os.makedirs(EXPORT_DIR, exist_ok=True)
 FORCE_FAKE_DATA = os.getenv("FORCE_FAKE_DATA", "false").lower() == "true"
 
 # ============================================================
-# 🧱 Import SQLAlchemy (si disponible)
+# 🧱 Import SQLAlchemy (si dispo)
 # ============================================================
 try:
     from backend.db import SessionLocal
     from backend.models.sales import Sale
     from backend.models.menu_item import MenuItem
     _DB_IMPORT_OK = True
-except Exception as _e:
-    print(f"⚠️ Base de données non accessible, fallback sur données fictives ({_e})")
+except Exception as e:
+    print(f"⚠️ Base de données non accessible, fallback sur données fictives ({e})")
     _DB_IMPORT_OK = False
-
 
 # ============================================================
 # 🧮 Fonctions utilitaires
 # ============================================================
 def _enrich_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Ajoute des variables temporelles et dérivées."""
+    """Ajoute des variables temporelles et dérivées au dataset."""
     required_cols = {"date", "qty", "price"}
     missing = required_cols - set(df.columns)
     if missing:
@@ -74,25 +74,26 @@ def _enrich_features(df: pd.DataFrame) -> pd.DataFrame:
 
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"], errors="coerce")
+    df = df.dropna(subset=["date"])
+
     df["weekday"] = df["date"].dt.weekday
     df["is_weekend"] = (df["weekday"] >= 5).astype(int)
     df["month"] = df["date"].dt.month
     df["day"] = df["date"].dt.day
     df["revenue"] = df["qty"].astype(float) * df["price"].astype(float)
 
-    order_cols = [c for c in ["date", "sku", "store_id"] if c in df.columns]
-    if order_cols:
-        df = df.sort_values(order_cols).reset_index(drop=True)
+    sort_cols = [c for c in ["store_id", "sku", "date"] if c in df.columns]
+    if sort_cols:
+        df = df.sort_values(sort_cols).reset_index(drop=True)
 
     return df
 
 
 def _export_dataset(df: pd.DataFrame, output_dir: str = EXPORT_DIR) -> str:
-    """Exporte le dataset au format CSV (timestamp + alias latest)."""
+    """Exporte le dataset vers backend/exports/ avec timestamp + alias."""
     if df.empty:
         raise ValueError("❌ Le dataset à exporter est vide.")
 
-    os.makedirs(output_dir, exist_ok=True)
     timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     csv_path = os.path.join(output_dir, f"dataset_sales_{timestamp}.csv")
     latest_path = os.path.join(output_dir, "dataset_sales_latest.csv")
@@ -104,13 +105,12 @@ def _export_dataset(df: pd.DataFrame, output_dir: str = EXPORT_DIR) -> str:
     print(f"📎 Alias mis à jour → {latest_path}")
     return os.path.abspath(csv_path)
 
-
 # ============================================================
 # 1️⃣ Dataset factice (fallback)
 # ============================================================
 def build_dataset_fake() -> pd.DataFrame:
-    """Construit un jeu de données de ventes simulées pour tests."""
-    print("⚙️ Génération d’un dataset factice...")
+    """Construit un dataset de ventes simulées pour tests."""
+    print("⚙️ Génération d’un dataset factice (fallback)...")
     data = [
         {"date": "2025-10-01", "sku": "Pizza Margherita", "store_id": "A1", "qty": 42, "price": 11.5},
         {"date": "2025-10-02", "sku": "Pizza Margherita", "store_id": "A1", "qty": 39, "price": 11.5},
@@ -125,12 +125,11 @@ def build_dataset_fake() -> pd.DataFrame:
     df = pd.DataFrame(data)
     return _enrich_features(df)
 
-
 # ============================================================
-# 2️⃣ Dataset réel (base MySQL)
+# 2️⃣ Dataset réel (MySQL)
 # ============================================================
 def build_dataset_from_db() -> pd.DataFrame:
-    """Construit un DataFrame des ventes réelles depuis la base."""
+    """Construit un DataFrame des ventes réelles à partir de la base."""
     if not _DB_IMPORT_OK:
         raise RuntimeError("Base non disponible → build_dataset_from_db() impossible.")
 
@@ -156,9 +155,10 @@ def build_dataset_from_db() -> pd.DataFrame:
         df = pd.DataFrame(rows, columns=["date", "store_id", "sku", "qty", "price"])
         df["date"] = pd.to_datetime(df["date"]).dt.date
 
+        # Agrégation par jour + produit + magasin
         df = (
             df.groupby(["date", "sku", "store_id"], as_index=False)
-              .agg(qty=("qty", "sum"), price=("price", "max"))
+            .agg(qty=("qty", "sum"), price=("price", "max"))
         )
 
         print(f"✅ {len(df)} lignes consolidées depuis les ventes réelles.")
@@ -170,15 +170,14 @@ def build_dataset_from_db() -> pd.DataFrame:
     finally:
         db.close()
 
-
 # ============================================================
 # 3️⃣ Main (choix source + export)
 # ============================================================
 def main(output_dir: str = EXPORT_DIR) -> str:
-    """Construit et exporte le dataset (réel ou factice)."""
+    """Construit et exporte le dataset final (réel ou factice)."""
     try:
         if FORCE_FAKE_DATA:
-            print("🔧 Variable FORCE_FAKE_DATA=true → dataset factice forcé.")
+            print("🔧 Variable FORCE_FAKE_DATA=true → utilisation du dataset factice forcé.")
             df = build_dataset_fake()
         else:
             df = build_dataset_from_db() if _DB_IMPORT_OK else build_dataset_fake()
@@ -192,7 +191,6 @@ def main(output_dir: str = EXPORT_DIR) -> str:
     except Exception as e:
         print(f"💥 Erreur durant la génération du dataset : {e}")
         raise
-
 
 # ============================================================
 # 4️⃣ Entrée CLI

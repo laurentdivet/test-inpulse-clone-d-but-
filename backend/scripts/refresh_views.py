@@ -37,8 +37,8 @@ PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))
 
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
-if "backend" not in sys.modules:
-    import backend  # noqa: F401
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
 # ============================================================
 # ⚙️ Chargement du fichier .env
@@ -63,7 +63,7 @@ if not DATABASE_URL:
     DB_NAME = os.getenv("DB_NAME", "inpulse")
     DATABASE_URL = f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 
-# Fallback SQLite local
+# Fallback SQLite local (tests sans MySQL)
 if not DATABASE_URL.startswith("mysql"):
     DATABASE_URL = "sqlite+pysqlite:///:memory:"
 
@@ -83,7 +83,6 @@ except Exception as e:
 # 📂 Répertoire contenant les fichiers SQL des vues
 # ============================================================
 VIEWS_DIR = os.path.join(BACKEND_DIR, "sql", "views")
-
 VIEW_FILES = [
     "dashboard_totals.sql",
     "dashboard_products_top5.sql",
@@ -95,21 +94,28 @@ VIEW_FILES = [
 ]
 
 # ============================================================
-# 🧠 Lecture des fichiers SQL
+# 🧠 Lecture & nettoyage des fichiers SQL
 # ============================================================
 def load_sql_view(filepath: str) -> str:
-    """Charge le contenu d’un fichier SQL et nettoie les espaces."""
+    """Charge le contenu d’un fichier SQL et nettoie les espaces, commentaires et erreurs fréquentes."""
     try:
         with open(filepath, "r", encoding="utf-8") as f:
             content = f.read().strip()
-        # Nettoyage des commentaires et espaces parasites
+
+        # Supprimer les commentaires SQL simples
         content = re.sub(r"--.*", "", content)
-        return content.strip()
+        content = re.sub(r"/\*.*?\*/", "", content, flags=re.DOTALL)
+        content = re.sub(r"\s+", " ", content).strip()
+
+        # Correction automatique : compatibilité ForecastDetail
+        content = content.replace("fd.date", "fd.forecast_date")
+
+        return content
     except FileNotFoundError:
         print(f"⚠️ Fichier introuvable : {filepath}")
         return ""
     except Exception as e:
-        print(f"⚠️ Erreur lecture SQL {filepath} : {e}")
+        print(f"⚠️ Erreur lecture SQL ({filepath}) : {e}")
         return ""
 
 # ============================================================
@@ -119,8 +125,7 @@ def refresh_views() -> None:
     """Supprime et recrée toutes les vues SQL du dashboard."""
     print("\n🚀 Rafraîchissement des vues SQL du dashboard...\n")
 
-    success = 0
-    total = len(VIEW_FILES)
+    success, total = 0, len(VIEW_FILES)
 
     if not os.path.isdir(VIEWS_DIR):
         print(f"❌ Dossier des vues introuvable : {VIEWS_DIR}")
@@ -132,15 +137,15 @@ def refresh_views() -> None:
             sql_content = load_sql_view(filepath)
 
             if not sql_content:
-                print(f"⏭️  Vue ignorée (vide ou absente) : {filename}")
+                print(f"⏭️ Vue ignorée (vide ou absente) : {filename}")
                 continue
 
-            # Extraire le nom de la vue
+            # Extraction du nom de la vue
             match = re.search(r"VIEW\s+([a-zA-Z0-9_]+)", sql_content, re.IGNORECASE)
             view_name = match.group(1) if match else filename.replace(".sql", "")
 
             try:
-                # Suppression et création
+                # Suppression + création
                 conn.execute(text(f"DROP VIEW IF EXISTS `{view_name}`;"))
                 conn.execute(text(sql_content))
                 print(f"✅ Vue recréée : {view_name}")
@@ -153,9 +158,14 @@ def refresh_views() -> None:
                 print(f"💥 Erreur inattendue ({view_name}) : {e}")
                 traceback.print_exc(limit=1)
 
-    print(f"\n🎯 Résumé : {success}/{total} vues mises à jour avec succès.")
+    print("\n==============================================================")
+    print(f"🎯 Résumé : {success}/{total} vues mises à jour avec succès.")
     if success < total:
         print("⚠️ Certaines vues n’ont pas pu être régénérées.")
+    else:
+        print("🎉 Toutes les vues SQL ont été régénérées avec succès.")
+    print("🏁 Rafraîchissement terminé.")
+    print("==============================================================\n")
 
 # ============================================================
 # 🧩 Entrée CLI

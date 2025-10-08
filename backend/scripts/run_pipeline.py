@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Script : run_pipeline.py
+🚀 Script : run_pipeline.py
 ------------------------------------------------------------
 Exécution complète du pipeline de prévision (Inpulse-AI Clone)
 
@@ -25,7 +25,12 @@ Variables d’environnement :
 """
 
 from __future__ import annotations
-import os, sys, time, argparse, traceback, csv
+import os
+import sys
+import time
+import csv
+import argparse
+import traceback
 from datetime import datetime
 from typing import Any, Optional, Tuple
 from sqlalchemy.orm import Session
@@ -33,7 +38,7 @@ from sqlalchemy import inspect
 from dotenv import load_dotenv
 
 # ============================================================
-# ⚙️ Chemins et environnement
+# ⚙️ Configuration de l'environnement
 # ============================================================
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 BACKEND_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
@@ -43,36 +48,34 @@ for path in (BACKEND_DIR, PROJECT_ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-load_dotenv(os.path.join(BACKEND_DIR, ".env"))
+dotenv_backend = os.path.join(BACKEND_DIR, ".env")
+dotenv_root = os.path.join(PROJECT_ROOT, ".env")
+if os.path.exists(dotenv_backend):
+    load_dotenv(dotenv_backend)
+elif os.path.exists(dotenv_root):
+    load_dotenv(dotenv_root)
 
 # ============================================================
-# 📦 Imports internes
+# 📦 Imports internes (robustes)
 # ============================================================
 try:
-    from db import SessionLocal, Base, engine
-    from services import pipeline_service
-    from scripts import prepare_dataset, train_model, predict_sales
-except ModuleNotFoundError:
     from backend.db import SessionLocal, Base, engine
     from backend.services import pipeline_service
     from backend.scripts import prepare_dataset, train_model, predict_sales
+except Exception as e:
+    print(f"⚠️ Problème d'import principal : {e}")
+    sys.exit(1)
+
+# Import facultatif (non bloquant)
+try:
+    from backend.scripts import refresh_views
+except Exception:
+    refresh_views = None
 
 try:
-    from scripts import refresh_views
+    from backend.scripts import fetch_weather
 except Exception:
-    try:
-        from backend.scripts import refresh_views
-    except Exception:
-        refresh_views = None
-
-try:
-    from scripts import fetch_weather
-except Exception:
-    try:
-        from backend.scripts import fetch_weather
-    except Exception:
-        fetch_weather = None
-
+    fetch_weather = None
 
 # ============================================================
 # 🎚️ CLI Arguments
@@ -83,9 +86,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--triggered_by", default="system", help="Déclencheur : cron, api, etc.")
     return parser.parse_args()
 
-
 # ============================================================
-# 🧠 Audit ORM intégré au pipeline
+# 🧠 Audit ORM
 # ============================================================
 def audit_orm_schema(db: Session, run_id: Optional[int] = None) -> bool:
     """Vérifie la cohérence ORM (FK, doublons, tables manquantes) et logue dans pipeline_runs."""
@@ -137,11 +139,11 @@ def audit_orm_schema(db: Session, run_id: Optional[int] = None) -> bool:
         pipeline_service.log_run(db, run_id, msg)
     return True
 
-
 # ============================================================
 # 🔧 Helpers
 # ============================================================
 def _call_module_func(module: Any, candidates: list[str]) -> Any:
+    """Appelle la première fonction valide trouvée dans un module."""
     for fn in candidates:
         func = getattr(module, fn, None)
         if callable(func):
@@ -162,7 +164,6 @@ def _normalize_predict_result(res: Any) -> Tuple[Optional[str], dict]:
     if isinstance(res, str): return res, {}
     if isinstance(res, dict): return res.get("csv_path"), res.get("upsert_summary", {})
     return None, {}
-
 
 # ============================================================
 # 🚀 Main Pipeline
@@ -193,51 +194,52 @@ def main() -> None:
 
         # 2️⃣ Météo
         pipeline_service.log_run(db, run.id, "🌤️ Étape 0 : récupération météo…")
-        try:
-            if fetch_weather:
+        if fetch_weather:
+            try:
                 _call_module_func(fetch_weather, ["main", "fetch_weather"])
                 pipeline_service.log_run(db, run.id, "✅ Données météo récupérées.")
-            else:
-                pipeline_service.log_run(db, run.id, "ℹ️ Étape météo ignorée (module absent).")
-        except Exception as e:
-            pipeline_service.log_run(db, run.id, f"⚠️ Erreur météo (non bloquante) : {e}")
+            except Exception as e:
+                pipeline_service.log_run(db, run.id, f"⚠️ Erreur météo non bloquante : {e}")
+        else:
+            pipeline_service.log_run(db, run.id, "ℹ️ Étape météo ignorée (module absent).")
 
         # 3️⃣ Dataset
         pipeline_service.log_run(db, run.id, "📦 Étape 1/4 : préparation du dataset…")
-        prep_res = getattr(prepare_dataset, "main", prepare_dataset.prepare_dataset)()
-        dataset_path = _normalize_prepare_result(prep_res)
+        prep_res = getattr(prepare_dataset, "main", None)
+        dataset_path = _normalize_prepare_result(prep_res() if callable(prep_res) else prepare_dataset.prepare_data())
         if not dataset_path or not os.path.exists(dataset_path):
             raise RuntimeError("Échec préparation dataset : aucun fichier généré.")
         pipeline_service.log_run(db, run.id, f"✅ Dataset prêt : {dataset_path}")
 
         # 4️⃣ Modèle
         pipeline_service.log_run(db, run.id, "🤖 Étape 2/4 : entraînement du modèle XGBoost…")
-        train_res = getattr(train_model, "main", train_model.train)(dataset_path)
-        model_path = _normalize_train_result(train_res)
+        train_res = getattr(train_model, "main", None)
+        model_path = _normalize_train_result(train_res(dataset_path) if callable(train_res) else train_model.train(dataset_path))
         if not model_path or not os.path.exists(model_path):
             raise RuntimeError("Échec entraînement modèle : fichier manquant.")
         pipeline_service.log_run(db, run.id, f"✅ Modèle sauvegardé : {model_path}")
 
         # 5️⃣ Prédictions
         pipeline_service.log_run(db, run.id, "📊 Étape 3/4 : génération des prévisions…")
-        pred_res = getattr(predict_sales, "main", predict_sales.predict)(model_path=model_path)
+        pred_func = getattr(predict_sales, "main", None)
+        pred_res = pred_func(model_path=model_path) if callable(pred_func) else predict_sales.predict(model_path=model_path)
         pred_path, upsert_summary = _normalize_predict_result(pred_res)
         if not pred_path or not os.path.exists(pred_path):
             raise RuntimeError("Échec génération prévisions : aucun fichier valide.")
         pipeline_service.log_run(db, run.id, f"✅ Prévisions enregistrées : {pred_path}")
         if os.getenv("PREDICT_INSERT_DB", "false").lower() == "true" and upsert_summary:
-            pipeline_service.log_run(db, run.id, f"🧾 Upsert résumé : {upsert_summary}")
+            pipeline_service.log_run(db, run.id, f"🧾 Résumé insertion : {upsert_summary}")
 
-        # 6️⃣ Refresh views
+        # 6️⃣ Rafraîchissement des vues SQL
         pipeline_service.log_run(db, run.id, "📈 Étape 4/4 : rafraîchissement des vues SQL…")
-        try:
-            if refresh_views:
+        if refresh_views:
+            try:
                 _call_module_func(refresh_views, ["main", "refresh_views"])
                 pipeline_service.log_run(db, run.id, "✅ Vues SQL actualisées.")
-            else:
-                pipeline_service.log_run(db, run.id, "ℹ️ Étape ignorée (refresh_views absent).")
-        except Exception as e:
-            pipeline_service.log_run(db, run.id, f"⚠️ Rafraîchissement des vues échoué : {e}")
+            except Exception as e:
+                pipeline_service.log_run(db, run.id, f"⚠️ Rafraîchissement échoué : {e}")
+        else:
+            pipeline_service.log_run(db, run.id, "ℹ️ Étape refresh ignorée (module absent).")
 
         # 7️⃣ Fin du run
         duration = round(time.time() - start_time, 2)
@@ -257,9 +259,8 @@ def main() -> None:
         db.close()
         print("🧹 Session SQLAlchemy fermée proprement.\n")
 
-
 # ============================================================
-# 🧪 CLI
+# 🧪 Entrée CLI
 # ============================================================
 if __name__ == "__main__":
     main()

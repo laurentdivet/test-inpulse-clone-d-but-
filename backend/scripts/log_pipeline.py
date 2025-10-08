@@ -10,14 +10,14 @@ dans la table `pipeline_runs`.
 Champs principaux :
 - run_type (nightly | hourly | manual | refresh_views)
 - status (OK | FAIL | RUNNING)
-- started_at / finished_at
+- started_at / ended_at
 - duration_seconds
 - log_file (chemin complet)
 - triggered_by (system | cron | ci | manual)
 
 💡 Utilisation CLI :
     PYTHONPATH=. python3 backend/scripts/log_pipeline.py \
-        nightly OK 2025-10-07T00:00:00 2025-10-07T00:01:12 backend/logs/pipeline_nightly.log
+        nightly OK 2025-10-07T00:00:00 2025-10-07T00:01:12 backend/exports/logs/pipeline_nightly.log
 ==============================================================
 """
 
@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError, OperationalError
 
 # ============================================================
-# 🧩 Bloc d’en-tête standard (anti-doublon & imports robustes)
+# 🧩 Bloc d’en-tête standard
 # ============================================================
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 BACKEND_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
@@ -37,11 +37,11 @@ PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))
 
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
-if "backend" not in sys.modules:
-    import backend  # noqa: F401
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
 # ============================================================
-# ⚙️ Chargement de l’environnement
+# ⚙️ Chargement du fichier .env
 # ============================================================
 dotenv_backend = os.path.join(BACKEND_DIR, ".env")
 dotenv_root = os.path.join(PROJECT_ROOT, ".env")
@@ -57,8 +57,9 @@ elif os.path.exists(dotenv_root):
 try:
     from backend.db import SessionLocal
     from backend.models.pipeline_run import PipelineRun
-except Exception as e:
-    print(f"❌ Impossible d’importer les modules backend : {e}")
+except ModuleNotFoundError as e:
+    print(f"❌ Erreur d'import backend : {e}")
+    print("💡 Vérifie ton PYTHONPATH ou l'installation du module backend.")
     sys.exit(1)
 
 # ============================================================
@@ -77,53 +78,67 @@ def log_pipeline(run_type: str, status: str, started_at: str, finished_at: str, 
     """
     db: Session = SessionLocal()
     try:
-        # --- Conversion ISO8601 vers datetime ---
-        start_dt = datetime.fromisoformat(started_at)
-        end_dt = datetime.fromisoformat(finished_at)
+        # --- Conversion ISO8601 ---
+        try:
+            start_dt = datetime.fromisoformat(started_at)
+            end_dt = datetime.fromisoformat(finished_at)
+        except ValueError as ve:
+            print(f"❌ Format de date invalide : {ve}")
+            sys.exit(1)
+
         duration = round((end_dt - start_dt).total_seconds(), 2)
 
-        # --- Vérification du fichier log ---
+        # --- Vérifie le fichier log ---
         log_path = os.path.abspath(log_file)
         if not os.path.exists(log_path):
-            print(f"⚠️  Fichier de log introuvable : {log_path}")
+            print(f"⚠️ Fichier de log introuvable : {log_path}")
 
-        # --- Détermination du contexte d’exécution ---
-        env_ctx = os.environ.get("RUN_CONTEXT", "").upper()
+        # --- Détermine le contexte ---
+        env_ctx = os.getenv("RUN_CONTEXT", "").upper()
         if "CI" in env_ctx:
             triggered_by = "ci"
         elif "CRON" in env_ctx:
             triggered_by = "cron"
+        elif "SYSTEM" in env_ctx:
+            triggered_by = "system"
         else:
             triggered_by = "manual"
 
         # --- Normalisation du statut ---
-        status = status.upper().strip()
-        if status not in ("OK", "FAIL", "RUNNING"):
-            print(f"⚠️ Statut inconnu '{status}', remplacement par 'UNKNOWN'")
-            status = "UNKNOWN"
+        normalized_status = status.upper().strip()
+        if normalized_status not in ("OK", "FAIL", "RUNNING"):
+            print(f"⚠️ Statut inconnu '{status}', utilisation de 'UNKNOWN'")
+            normalized_status = "UNKNOWN"
 
         # --- Création de l’enregistrement ---
         record = PipelineRun(
             run_type=run_type.lower().strip(),
-            status=status,
+            status=normalized_status,
             started_at=start_dt,
-            finished_at=end_dt,
+            ended_at=end_dt,
             duration_seconds=duration,
-            log_file=log_path,
             triggered_by=triggered_by,
+            note=f"Log pipeline {run_type} - {normalized_status}",
+            model_path=None,
+            dataset_path=None,
+            predictions_path=None,
         )
+
+        # Ajoute une trace éventuelle du log_file (si colonne existante)
+        if hasattr(PipelineRun, "log_file"):
+            setattr(record, "log_file", log_path)
 
         db.add(record)
         db.commit()
 
-        print("✅ Log pipeline enregistré avec succès :")
-        print(f"   • Type      : {run_type}")
-        print(f"   • Statut    : {status}")
-        print(f"   • Début     : {started_at}")
-        print(f"   • Fin       : {finished_at}")
-        print(f"   • Durée     : {duration}s")
-        print(f"   • Log file  : {os.path.basename(log_file)}")
-        print(f"   • Contexte  : {triggered_by}")
+        print("\n✅ Log pipeline enregistré avec succès :")
+        print(f"   • Type       : {run_type}")
+        print(f"   • Statut     : {normalized_status}")
+        print(f"   • Début      : {started_at}")
+        print(f"   • Fin        : {finished_at}")
+        print(f"   • Durée      : {duration} sec")
+        print(f"   • Contexte   : {triggered_by}")
+        print(f"   • Log file   : {os.path.basename(log_path)}")
 
     except (OperationalError, SQLAlchemyError) as db_err:
         db.rollback()
@@ -142,7 +157,7 @@ if __name__ == "__main__":
         print("❌ Utilisation :")
         print("   python3 backend/scripts/log_pipeline.py <run_type> <status> <started_at> <finished_at> <log_file>")
         print("\nExemple :")
-        print("   python3 backend/scripts/log_pipeline.py nightly OK 2025-10-07T00:00:00 2025-10-07T00:01:12 backend/logs/pipeline_nightly.log")
+        print("   python3 backend/scripts/log_pipeline.py nightly OK 2025-10-07T00:00:00 2025-10-07T00:01:12 backend/exports/logs/pipeline_nightly.log")
         sys.exit(1)
 
     run_type = sys.argv[1].strip()

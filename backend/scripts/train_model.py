@@ -18,6 +18,7 @@
 """
 
 import os
+import sys
 from datetime import datetime
 import pandas as pd
 import xgboost as xgb
@@ -34,6 +35,10 @@ PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))    # racine proj
 EXPORT_DIR = os.path.join(BACKEND_DIR, "exports")
 MODEL_DIR = os.path.join(BACKEND_DIR, "models", "ml")
 
+for path in (BACKEND_DIR, PROJECT_ROOT):
+    if path not in sys.path:
+        sys.path.insert(0, path)
+
 # Chargement du .env (priorité backend > racine)
 dotenv_backend = os.path.join(BACKEND_DIR, ".env")
 dotenv_root = os.path.join(PROJECT_ROOT, ".env")
@@ -45,8 +50,9 @@ elif os.path.exists(dotenv_root):
 os.makedirs(EXPORT_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
 
+
 # ============================================================
-# 1️⃣ — Chargement du dataset
+# 🧠 1️⃣ — Chargement du dataset
 # ============================================================
 def load_dataset(latest_only: bool = True) -> pd.DataFrame:
     """Charge le dataset le plus récent généré par `prepare_dataset.py`."""
@@ -61,25 +67,42 @@ def load_dataset(latest_only: bool = True) -> pd.DataFrame:
     path = os.path.join(EXPORT_DIR, latest_file)
 
     print(f"📥 Chargement du dataset : {path}")
-    df = pd.read_csv(path, parse_dates=["date"])
+    df = pd.read_csv(path)
 
     if df.empty:
         raise ValueError("⚠️ Le dataset chargé est vide.")
 
-    # Nettoyage basique
-    df = df.dropna(subset=["qty", "price"])
-    df = df[(df["qty"] >= 0) & (df["price"] >= 0)]
+    # Vérifie que la colonne de date existe
+    if "date" not in df.columns:
+        alt_date = next((c for c in ["sales_date", "day", "timestamp"] if c in df.columns), None)
+        if alt_date:
+            df.rename(columns={alt_date: "date"}, inplace=True)
+        else:
+            raise ValueError("❌ Aucune colonne de date trouvée dans le dataset.")
 
-    print(f"📊 Dataset chargé ({len(df)} lignes, {len(df.columns)} colonnes).")
+    # Harmonisation des noms
+    if "quantity" in df.columns and "qty" not in df.columns:
+        df.rename(columns={"quantity": "qty"}, inplace=True)
+
+    # Nettoyage basique
+    df = df.dropna(subset=["price", "qty"], how="any")
+    df = df[(df["price"] >= 0) & (df["qty"] >= 0)]
+    df["date"] = pd.to_datetime(df["date"], errors="coerce")
+
+    print(f"📊 Dataset chargé : {len(df)} lignes, {len(df.columns)} colonnes.")
     return df
 
 
 # ============================================================
-# 2️⃣ — Préparation des features
+# 🧩 2️⃣ — Préparation des features
 # ============================================================
 def prepare_features(df: pd.DataFrame):
     """Construit les features temporelles et numériques pour XGBoost."""
     df = df.copy()
+
+    if "date" not in df.columns:
+        raise ValueError("❌ Colonne 'date' absente du dataset.")
+
     df["date"] = pd.to_datetime(df["date"], errors="coerce")
     df["weekday"] = df["date"].dt.weekday
     df["is_weekend"] = (df["weekday"] >= 5).astype(int)
@@ -99,7 +122,7 @@ def prepare_features(df: pd.DataFrame):
 
 
 # ============================================================
-# 3️⃣ — Entraînement du modèle XGBoost
+# 🤖 3️⃣ — Entraînement du modèle XGBoost
 # ============================================================
 def train_xgboost(X: pd.DataFrame, y: pd.Series):
     """Entraîne un modèle XGBoost et retourne (model, rmse)."""
@@ -118,7 +141,7 @@ def train_xgboost(X: pd.DataFrame, y: pd.Series):
         subsample=0.9,
         colsample_bytree=0.9,
         reg_lambda=1.0,
-        reg_alpha=0.2,
+        reg_alpha=0.3,
         random_state=42,
         n_jobs=-1,
         tree_method="hist",
@@ -128,9 +151,14 @@ def train_xgboost(X: pd.DataFrame, y: pd.Series):
     print("🤖 Entraînement du modèle XGBoost…")
     model.fit(X_train, y_train)
 
-    # Évaluation du modèle
+    # Évaluation du modèle (RMSE universel)
     y_pred = model.predict(X_test)
-    rmse = mean_squared_error(y_test, y_pred, squared=False)
+    try:
+        rmse = mean_squared_error(y_test, y_pred, squared=False)
+    except TypeError:
+        # Compatibilité avec anciennes versions de scikit-learn
+        rmse = mean_squared_error(y_test, y_pred) ** 0.5
+
     print(f"📊 RMSE (Root Mean Squared Error) = {rmse:.3f}")
 
     if hasattr(model, "feature_names_in_"):
@@ -140,7 +168,7 @@ def train_xgboost(X: pd.DataFrame, y: pd.Series):
 
 
 # ============================================================
-# 4️⃣ — Sauvegarde du modèle
+# 💾 4️⃣ — Sauvegarde du modèle
 # ============================================================
 def save_model(model: xgb.XGBRegressor, rmse: float) -> str:
     """Sauvegarde le modèle au format JSON + met à jour l’alias latest."""
@@ -151,7 +179,7 @@ def save_model(model: xgb.XGBRegressor, rmse: float) -> str:
 
     try:
         model.save_model(model_path)
-        # Sauvegarde atomique de l’alias "latest"
+        # Mise à jour atomique de l’alias “latest”
         tmp_latest = latest_path + ".tmp"
         model.save_model(tmp_latest)
         os.replace(tmp_latest, latest_path)
@@ -165,14 +193,14 @@ def save_model(model: xgb.XGBRegressor, rmse: float) -> str:
 
 
 # ============================================================
-# 5️⃣ — Main (intégré au pipeline)
+# 🚀 5️⃣ — Main (intégré au pipeline)
 # ============================================================
 def main(dataset_path: str | None = None) -> str:
     """Pipeline complet d’entraînement du modèle XGBoost."""
     try:
         if dataset_path and os.path.exists(dataset_path):
             print(f"📦 Dataset spécifié : {dataset_path}")
-            df = pd.read_csv(dataset_path, parse_dates=["date"])
+            df = pd.read_csv(dataset_path)
         else:
             df = load_dataset()
 
@@ -180,7 +208,7 @@ def main(dataset_path: str | None = None) -> str:
         model, rmse = train_xgboost(X, y)
         model_path = save_model(model, rmse)
 
-        print("🏁 Entraînement terminé avec succès.")
+        print("🏁 Entraînement terminé avec succès ✅")
         return model_path
 
     except Exception as e:
@@ -189,8 +217,11 @@ def main(dataset_path: str | None = None) -> str:
 
 
 # ============================================================
-# 6️⃣ — CLI (debug local)
+# 🧪 6️⃣ — CLI (debug local)
 # ============================================================
 if __name__ == "__main__":
-    model_path = main()
-    print(f"📂 Modèle disponible ici : {model_path}")
+    try:
+        model_path = main()
+        print(f"📂 Modèle disponible ici : {model_path}")
+    except Exception as e:
+        print(f"💥 Échec : {e}")

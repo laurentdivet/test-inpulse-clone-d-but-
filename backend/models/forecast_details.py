@@ -36,7 +36,7 @@ class ForecastDetail(Base):
         ),
         sa.Index("ix_forecastdetail_store_date", "store_id", "forecast_date"),
         sa.Index("ix_forecastdetail_item_date", "menu_item_id", "forecast_date"),
-        {"extend_existing": True},  # ✅ empêche les conflits lors de réimportations multiples
+        {"extend_existing": True},
     )
 
     # ============================================================
@@ -49,7 +49,6 @@ class ForecastDetail(Base):
         comment="Identifiant unique du détail de prévision",
     )
 
-    # --- Lien vers la prévision agrégée (SalesForecast) ---
     forecast_id: Mapped[int] = mapped_column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
         sa.ForeignKey("sales_forecasts.id", ondelete="CASCADE", onupdate="CASCADE"),
@@ -58,7 +57,6 @@ class ForecastDetail(Base):
         comment="Prévision agrégée à laquelle ce détail est rattaché",
     )
 
-    # --- Lien vers le point de vente (Store) ---
     store_id: Mapped[int] = mapped_column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
         sa.ForeignKey("stores.id", ondelete="CASCADE", onupdate="CASCADE"),
@@ -67,7 +65,6 @@ class ForecastDetail(Base):
         comment="Magasin concerné par la prévision",
     )
 
-    # --- Lien vers le produit (MenuItem) ---
     menu_item_id: Mapped[int | None] = mapped_column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
         sa.ForeignKey("menu_items.id", ondelete="SET NULL", onupdate="CASCADE"),
@@ -76,7 +73,6 @@ class ForecastDetail(Base):
         comment="Produit concerné par la prévision",
     )
 
-    # --- Date de la prévision ---
     forecast_date: Mapped[_date] = mapped_column(
         sa.Date,
         nullable=False,
@@ -87,23 +83,23 @@ class ForecastDetail(Base):
     # ============================================================
     # 📈 Données de prévision et mesures
     # ============================================================
-    predicted_qty: Mapped[float] = mapped_column(
+    predicted_sales: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
         server_default=text("0.0"),
-        comment="Quantité prévisionnelle (unités)",
+        comment="Volume prévisionnel de ventes (unités)",
+    )
+
+    actual_sales: Mapped[float | None] = mapped_column(
+        sa.Float,
+        nullable=True,
+        comment="Volume de ventes réel observé (unités)",
     )
 
     predicted_revenue: Mapped[float | None] = mapped_column(
         sa.Float,
         nullable=True,
         comment="Chiffre d’affaires prévisionnel estimé (€ TTC)",
-    )
-
-    actual_qty: Mapped[float | None] = mapped_column(
-        sa.Float,
-        nullable=True,
-        comment="Quantité réelle observée (si disponible)",
     )
 
     forecast_horizon: Mapped[int] = mapped_column(
@@ -192,18 +188,18 @@ class ForecastDetail(Base):
     # 🧮 Méthodes utilitaires
     # ============================================================
     def compute_metrics(self) -> None:
-        """Calcule MAE, RMSE et MAPE si la quantité réelle est connue."""
-        if self.actual_qty is None or self.predicted_qty is None:
+        """Calcule MAE, RMSE et MAPE si la vente réelle est connue."""
+        if self.actual_sales is None or self.predicted_sales is None:
             self.mae = self.rmse = self.mape = None
             return
 
         try:
-            error = float(self.actual_qty) - float(self.predicted_qty)
+            error = float(self.actual_sales) - float(self.predicted_sales)
             self.mae = round(abs(error), 3)
-            self.rmse = round(abs(error), 3)
+            self.rmse = round((error**2) ** 0.5, 3)
             self.mape = (
-                round(abs(error) / self.actual_qty * 100, 2)
-                if self.actual_qty > 0
+                round(abs(error) / self.actual_sales * 100, 2)
+                if self.actual_sales > 0
                 else None
             )
         except Exception as e:
@@ -220,9 +216,9 @@ class ForecastDetail(Base):
             "store_name": getattr(self.store, "name", None),
             "menu_item_id": self.menu_item_id,
             "menu_item_name": getattr(self.menu_item, "name", None),
-            "predicted_qty": self.predicted_qty,
+            "predicted_sales": self.predicted_sales,
+            "actual_sales": self.actual_sales,
             "predicted_revenue": self.predicted_revenue,
-            "actual_qty": self.actual_qty,
             "forecast_horizon": self.forecast_horizon,
             "model_version": self.model_version,
             "confidence": self.confidence,
@@ -237,5 +233,5 @@ class ForecastDetail(Base):
         return (
             f"<ForecastDetail(id={self.id}, forecast_id={self.forecast_id}, "
             f"store_id={self.store_id}, menu_item_id={self.menu_item_id}, "
-            f"date={self.forecast_date}, qty={self.predicted_qty})>"
+            f"date={self.forecast_date}, predicted_sales={self.predicted_sales})>"
         )

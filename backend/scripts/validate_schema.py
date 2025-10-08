@@ -32,6 +32,7 @@ _original_new = Table.__new__
 
 
 def _patched_new(cls, *args, **kwargs):
+    """Permet aux modèles d'être redéclarés sans erreur."""
     kwargs.setdefault("extend_existing", True)
     return _original_new(cls, *args, **kwargs)
 
@@ -45,10 +46,9 @@ CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))           # backend/scr
 BACKEND_DIR = os.path.dirname(CURRENT_DIR)                         # backend
 PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))    # racine projet
 
-if BACKEND_DIR not in sys.path:
-    sys.path.insert(0, BACKEND_DIR)
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
+for path in (BACKEND_DIR, PROJECT_ROOT):
+    if path not in sys.path:
+        sys.path.insert(0, path)
 
 # ============================================================
 # 📦 Import du moteur & du Base centralisé
@@ -62,15 +62,16 @@ except ImportError as e:
 # ============================================================
 # 📚 Chargement dynamique des modèles SQLAlchemy
 # ============================================================
-models_package = "backend.models"
+MODELS_PACKAGE = "backend.models"
+
 try:
-    package = importlib.import_module(models_package)
+    package = importlib.import_module(MODELS_PACKAGE)
 except ImportError as e:
-    print(f"💥 Impossible de charger le package {models_package} : {e}")
+    print(f"💥 Impossible de charger le package {MODELS_PACKAGE} : {e}")
     sys.exit(1)
 
 for _, module_name, _ in pkgutil.iter_modules(package.__path__):
-    full_name = f"{models_package}.{module_name}"
+    full_name = f"{MODELS_PACKAGE}.{module_name}"
     if full_name not in sys.modules:
         try:
             importlib.import_module(full_name)
@@ -78,14 +79,17 @@ for _, module_name, _ in pkgutil.iter_modules(package.__path__):
             print(f"⚠️  Erreur lors du chargement du modèle {full_name} : {e}")
 
 # ============================================================
-# 🎨 Couleurs terminal
+# 🎨 Couleurs terminal (mode sécurisé sur Windows/CI)
 # ============================================================
-GREEN = "\033[92m"
-YELLOW = "\033[93m"
-RED = "\033[91m"
-CYAN = "\033[96m"
-RESET = "\033[0m"
-BOLD = "\033[1m"
+if os.name == "nt" or os.getenv("CI"):
+    GREEN = YELLOW = RED = CYAN = RESET = BOLD = ""
+else:
+    GREEN = "\033[92m"
+    YELLOW = "\033[93m"
+    RED = "\033[91m"
+    CYAN = "\033[96m"
+    RESET = "\033[0m"
+    BOLD = "\033[1m"
 
 # ============================================================
 # 🧩 Fonctions de comparaison
@@ -131,7 +135,6 @@ def compare_indexes(table_name, insp, model_table):
     missing_in_db = [i for i in model_indexes if i not in db_indexes]
     return missing_in_db, extra_in_db
 
-
 # ============================================================
 # 🚀 Fonction principale
 # ============================================================
@@ -151,11 +154,11 @@ def main(export_json: bool = False):
     divergentes = 0
     results = {}
 
-    # --- Comparaison structurelle ---
+    # --- Comparaison structurelle globale ---
     if missing_in_db:
         print(f"{RED}❌ Tables manquantes :{RESET} {', '.join(sorted(missing_in_db))}")
     else:
-        print(f"{GREEN}✅ Toutes les tables des modèles existent en base.{RESET}")
+        print(f"{GREEN}✅ Toutes les tables ORM sont présentes en base.{RESET}")
 
     if extra_in_db:
         print(f"{YELLOW}⚠️ Tables supplémentaires en base :{RESET} {', '.join(sorted(extra_in_db))}")
@@ -216,7 +219,7 @@ def main(export_json: bool = False):
     print("=" * 75)
     print("🏁 Vérification terminée.\n")
 
-    # --- Export JSON (CI/CD) ---
+    # --- Export JSON (pour CI/CD ou audit) ---
     if export_json:
         export_dir = os.path.join(BACKEND_DIR, "exports")
         os.makedirs(export_dir, exist_ok=True)
@@ -246,7 +249,6 @@ def main(export_json: bool = False):
         except Exception as e:
             print(f"{RED}💥 Erreur export JSON : {e}{RESET}")
 
-
 # ============================================================
 # 🧪 CLI
 # ============================================================
@@ -254,6 +256,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Audit du schéma SQLAlchemy ↔ MySQL (Inpulse-AI Clone style)"
     )
-    parser.add_argument("--export-json", action="store_true", help="Exporte les résultats dans /exports/")
+    parser.add_argument(
+        "--export-json",
+        action="store_true",
+        help="Exporte les résultats dans backend/exports/ (CI/CD friendly)",
+    )
     args = parser.parse_args()
     main(export_json=args.export_json)
