@@ -80,7 +80,7 @@ try:
     from backend.models.menu_item import MenuItem
     from backend.models.store import Store
     from backend.models.user import User
-    from backend.models.supplier import Supplier
+    from backend.models.suppliers import Supplier
     from backend.models.purchase import Purchase
     from backend.models.order_items import OrderItem
     from backend.models.orders import Order

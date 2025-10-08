@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 ============================================================
@@ -17,13 +18,14 @@ et traçabilité complète.
 """
 
 from __future__ import annotations
-
 from datetime import date as _date, datetime
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func, text
+
 from backend.db import Base
+from backend.models.pipeline_run import PipelineRun  # ✅ FK reconnue pour Alembic
 
 
 class SalesForecast(Base):
@@ -42,8 +44,9 @@ class SalesForecast(Base):
     # ============================================================
     # 🧱 Colonnes principales
     # ============================================================
+
     id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
         comment="Identifiant unique de la prévision agrégée",
@@ -51,7 +54,7 @@ class SalesForecast(Base):
 
     # --- Produit concerné ---
     menu_item_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("menu_items.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
@@ -60,7 +63,7 @@ class SalesForecast(Base):
 
     # --- Point de vente concerné ---
     store_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("stores.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
@@ -69,7 +72,7 @@ class SalesForecast(Base):
 
     # --- Lien vers le pipeline run (audit & traçabilité) ---
     pipeline_run_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("pipeline_runs.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
@@ -136,6 +139,7 @@ class SalesForecast(Base):
     # ============================================================
     # 🔗 Relations ORM
     # ============================================================
+
     menu_item: Mapped["MenuItem"] = relationship(
         "MenuItem",
         back_populates="sales_forecasts",
@@ -160,7 +164,7 @@ class SalesForecast(Base):
 
     pipeline_run: Mapped["PipelineRun"] = relationship(
         "PipelineRun",
-        back_populates="sales_forecasts",
+        back_populates="sales_forecasts",  # ✅ côté PipelineRun
         lazy="joined",
         doc="Run du pipeline ayant généré cette prévision.",
     )
@@ -168,6 +172,7 @@ class SalesForecast(Base):
     # ============================================================
     # 🧮 Méthodes utilitaires
     # ============================================================
+
     def update_from_details(self) -> None:
         """Met à jour les champs agrégés à partir des ForecastDetail liés."""
         details = self.forecast_details or []
@@ -221,6 +226,9 @@ class SalesForecast(Base):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
+    # ============================================================
+    # 🧾 Représentation lisible
+    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<SalesForecast(id={self.id}, menu_item_id={self.menu_item_id}, "

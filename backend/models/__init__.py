@@ -4,67 +4,57 @@
 ============================================================
 📦 Centralisation des modèles SQLAlchemy
 ------------------------------------------------------------
-Permet à Alembic, SQLAlchemy et au pipeline d’accéder
-à toutes les tables du projet Inpulse-AI Clone.
+Ce module centralise tous les modèles du projet Inpulse-AI Clone.
 
-⚙️ Fonctionnalités :
+Fonctionnalités :
 - Import unique de Base (depuis backend.db)
-- Chargement garanti des modèles (évite les "ForwardRef")
-- Protection contre les re-imports multiples
+- Chargement garanti des modèles (pour Alembic et SQLAlchemy)
+- Évite les erreurs de type "NoReferencedTableError"
 ============================================================
 """
 
 from backend.db import Base
 
 # ============================================================
-# 🛡️ Protection anti-double import (sécurité)
-# ============================================================
-if "_MODELS_IMPORTED" in globals():
-    # Empêche tout rechargement circulaire
-    raise RuntimeError("⚠️ Les modèles backend.models ont déjà été importés une première fois.")
-else:
-    _MODELS_IMPORTED = True
-
-# ============================================================
 # 🏬 Points de vente
 # ============================================================
-from .store import Store  # ✅ Nouveau modèle pour les vitrines / magasins
+from backend.models.store import Store  # Vitrines / magasins
 
 # ============================================================
-# 🧑‍💼 Utilisateurs et pipeline
+# 🧑‍💼 Utilisateurs & pipeline
 # ============================================================
-from .user import User
-from .pipeline_run import PipelineRun
+from backend.models.user import User
+from backend.models.pipeline_run import PipelineRun
 
 # ============================================================
 # 🧾 Commandes, clients et ventes
 # ============================================================
-from .customer import Customer
-from .orders import Order
-from .order_items import OrderItem
-from .sales import Sale
-from .sales_forecast import SalesForecast
-from .forecast_details import ForecastDetail
+from backend.models.customer import Customer
+from backend.models.orders import Order
+from backend.models.order_items import OrderItem
+from backend.models.sales import Sale
+from backend.models.sales_forecast import SalesForecast
+from backend.models.forecast_details import ForecastDetail
 
 # ============================================================
 # 🧂 Produits, recettes et stocks
 # ============================================================
-from .ingredients import Ingredient
-from .inventory_items import InventoryItem
-from .recipes import Recipe
-from .recipe_ingredients import RecipeIngredient
-from .menu_item import MenuItem
+from backend.models.ingredients import Ingredient
+from backend.models.inventory_items import InventoryItem
+from backend.models.recipes import Recipe
+from backend.models.recipe_ingredients import RecipeIngredient
+from backend.models.menu_item import MenuItem
 
 # ============================================================
 # 🏗️ Fournisseurs et achats
 # ============================================================
-from .suppliers import Supplier
-from .supplier_orders import SupplierOrder
-from .supplier_items import SupplierItem
-from .purchase import Purchase
+from backend.models.suppliers import Supplier
+from backend.models.supplier_orders import SupplierOrder
+from backend.models.supplier_items import SupplierItem
+from backend.models.purchase import Purchase
 
 # ============================================================
-# 📊 Exports pour Alembic & autres modules
+# 📊 Exports publics pour Alembic & autres modules
 # ============================================================
 __all__ = [
     # --- Points de vente ---

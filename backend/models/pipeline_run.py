@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
 ============================================================
 Modèle : PipelineRun
@@ -8,24 +9,34 @@ synchronisation (ETL / ML).
 
 Permet d’auditer les traitements automatiques :
 nightly, hourly, manual, refresh_views, etc.
+
+Chaque run peut être relié à plusieurs enregistrements
+SalesForecast (prévisions agrégées générées par le modèle).
 ============================================================
 """
 
+from __future__ import annotations
+from datetime import datetime
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func
-from sqlalchemy.orm import Mapped, mapped_column
-from db import Base
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.db import Base  # ✅ Import absolu pour compatibilité Alembic
 
 
 class PipelineRun(Base):
+    """
+    Représente une exécution complète du pipeline de traitement.
+    Sert à auditer les jobs automatiques et à tracer les runs ML.
+    """
     __tablename__ = "pipeline_runs"
 
-    # ========================================================
-    # 🧱 Colonnes principales
-    # ========================================================
+    # ============================================================
+    # 🧩 Colonnes principales
+    # ============================================================
     id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
         comment="Identifiant unique du run de pipeline",
@@ -46,14 +57,14 @@ class PipelineRun(Base):
         comment="Statut courant du pipeline (RUNNING / OK / FAIL)",
     )
 
-    started_at: Mapped[sa.DateTime] = mapped_column(
+    started_at: Mapped[datetime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
         comment="Horodatage du début du run",
     )
 
-    ended_at: Mapped[sa.DateTime | None] = mapped_column(
+    ended_at: Mapped[datetime | None] = mapped_column(
         sa.DateTime,
         nullable=True,
         comment="Horodatage de fin du run (renseigné à la complétion)",
@@ -80,17 +91,17 @@ class PipelineRun(Base):
     message: Mapped[str | None] = mapped_column(
         sa.Text,
         nullable=True,
-        comment="Message final ou résumé d’exécution (succès/erreur)",
+        comment="Message final ou résumé d’exécution (succès / erreur)",
     )
 
-    created_at: Mapped[sa.DateTime] = mapped_column(
+    created_at: Mapped[datetime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
         comment="Horodatage de création de l’enregistrement",
     )
 
-    updated_at: Mapped[sa.DateTime] = mapped_column(
+    updated_at: Mapped[datetime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
@@ -98,10 +109,26 @@ class PipelineRun(Base):
         comment="Horodatage de dernière mise à jour",
     )
 
-    # ========================================================
-    # 🧩 Méthodes utilitaires
-    # ========================================================
-    def mark_finished(self, success: bool = True, duration: float | None = None, message: str | None = None):
+    # ============================================================
+    # 🔗 Relations ORM
+    # ============================================================
+    sales_forecasts: Mapped[list["SalesForecast"]] = relationship(
+        "SalesForecast",
+        back_populates="pipeline_run",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        doc="Prévisions agrégées générées par ce run de pipeline.",
+    )
+
+    # ============================================================
+    # ⚙️ Méthodes utilitaires
+    # ============================================================
+    def mark_finished(
+        self,
+        success: bool = True,
+        duration: float | None = None,
+        message: str | None = None,
+    ) -> None:
         """
         Marque la fin du run avec un statut et une durée optionnelle.
         Appelée à la fin des scripts de pipeline (forecast, refresh_views, etc.).
@@ -114,27 +141,28 @@ class PipelineRun(Base):
             self.message = message
 
     def as_dict(self) -> dict:
-        """Retourne une version simplifiée pour API, dashboard ou audit."""
+        """Retourne une version sérialisable (API / dashboard / audit)."""
         return {
             "id": self.id,
             "run_type": self.run_type,
             "status": self.status,
-            "started_at": self.started_at,
-            "ended_at": self.ended_at,
+            "started_at": self.started_at.isoformat() if self.started_at else None,
+            "ended_at": self.ended_at.isoformat() if self.ended_at else None,
             "duration_sec": self.duration_sec,
             "log_file": self.log_file,
             "triggered_by": self.triggered_by,
             "message": self.message,
-            "created_at": self.created_at,
-            "updated_at": self.updated_at,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
-    # ========================================================
-    # 🧾 Représentation lisible
-    # ========================================================
+    # ============================================================
+    # 🧾 Représentation lisible (console / logs)
+    # ============================================================
     def __repr__(self) -> str:
         return (
-            f"<PipelineRun(id={self.id}, run_type='{self.run_type}', status='{self.status}', "
-            f"started_at={self.started_at}, ended_at={self.ended_at}, "
-            f"duration_sec={self.duration_sec}, triggered_by='{self.triggered_by}')>"
+            f"<PipelineRun(id={self.id}, run_type='{self.run_type}', "
+            f"status='{self.status}', started_at={self.started_at}, "
+            f"ended_at={self.ended_at}, duration_sec={self.duration_sec}, "
+            f"triggered_by='{self.triggered_by}')>"
         )

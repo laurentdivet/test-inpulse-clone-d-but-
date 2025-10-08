@@ -1,21 +1,35 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
+============================================================
 Modèle : Order
-----------------------------------------
+------------------------------------------------------------
 Représente une commande client (POS, e-commerce, API, etc.).
-Chaque commande peut contenir plusieurs OrderItem et générer des ventes (Sales).
+
+Chaque commande :
+- est liée à un client (facultatif)
+- est rattachée à un magasin (Store)
+- contient plusieurs OrderItem (détails produits)
+- peut générer des ventes (Sales)
+
+Inclut des méthodes utilitaires pour calculer le total,
+le nombre d’articles, etc.
+============================================================
 """
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from db import Base
+from backend.db import Base
 
 
 class Order(Base):
     __tablename__ = "orders"
 
-    # === Colonnes principales ===
+    # ============================================================
+    # 🧱 Colonnes principales
+    # ============================================================
     id: Mapped[int] = mapped_column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
         primary_key=True,
@@ -23,6 +37,16 @@ class Order(Base):
         comment="Identifiant unique de la commande client",
     )
 
+    # --- Magasin associé ---
+    store_id: Mapped[int | None] = mapped_column(
+        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        sa.ForeignKey("stores.id", ondelete="SET NULL", onupdate="CASCADE"),
+        nullable=True,
+        index=True,
+        comment="Magasin (Store) associé à la commande",
+    )
+
+    # --- Client associé (optionnel) ---
     customer_id: Mapped[int | None] = mapped_column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
         sa.ForeignKey("customers.id", ondelete="SET NULL", onupdate="CASCADE"),
@@ -73,7 +97,16 @@ class Order(Base):
         comment="Dernière mise à jour en base",
     )
 
-    # === Relations ORM ===
+    # ============================================================
+    # 🔗 Relations ORM
+    # ============================================================
+    store: Mapped["Store"] = relationship(
+        "Store",
+        back_populates="orders",
+        lazy="joined",
+        doc="Point de vente associé à cette commande.",
+    )
+
     customer: Mapped["Customer"] = relationship(
         "Customer",
         back_populates="orders",
@@ -97,7 +130,9 @@ class Order(Base):
         doc="Enregistrements de ventes générés à partir de cette commande.",
     )
 
-    # === Méthodes utilitaires ===
+    # ============================================================
+    # ⚙️ Méthodes utilitaires
+    # ============================================================
     def compute_total(self) -> float:
         """Recalcule le total de la commande à partir des OrderItems."""
         try:
@@ -136,6 +171,8 @@ class Order(Base):
         """Retourne une représentation simplifiée pour API / dashboard."""
         return {
             "id": self.id,
+            "store_id": self.store_id,
+            "store_name": getattr(self.store, "name", None),
             "customer_id": self.customer_id,
             "customer_name": getattr(self.customer, "name", None),
             "total_amount": self.total_amount,
@@ -146,10 +183,12 @@ class Order(Base):
             "average_item_price": self.average_item_price(),
         }
 
-    # === Représentation lisible ===
+    # ============================================================
+    # 🧾 Représentation lisible
+    # ============================================================
     def __repr__(self) -> str:
         return (
-            f"<Order(id={self.id}, customer_id={self.customer_id}, "
+            f"<Order(id={self.id}, store_id={self.store_id}, customer_id={self.customer_id}, "
             f"total={self.total_amount}, status='{self.status}', "
             f"source='{self.source_system}', date={self.order_date})>"
         )

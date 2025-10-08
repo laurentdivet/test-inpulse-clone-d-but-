@@ -1,3 +1,5 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
 ============================================================
 Modèle : Sale
@@ -14,13 +16,15 @@ from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import event
-from db import Base
+from backend.db import Base
 
 
 class Sale(Base):
     __tablename__ = "sales"
 
-    # === Colonnes principales ===
+    # ============================================================
+    # 🧩 Colonnes principales
+    # ============================================================
     id: Mapped[int] = mapped_column(
         sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
         primary_key=True,
@@ -72,7 +76,6 @@ class Sale(Base):
         comment="Marge brute (revenu - coût recette)",
     )
 
-    # ✅ renommé en 'date' pour cohérence avec le pipeline
     date: Mapped[date] = mapped_column(
         sa.Date,
         nullable=False,
@@ -100,7 +103,9 @@ class Sale(Base):
         comment="Horodatage de dernière mise à jour",
     )
 
-    # === Relations ORM ===
+    # ============================================================
+    # 🔗 Relations ORM
+    # ============================================================
     order: Mapped["Order"] = relationship(
         "Order",
         back_populates="sales",
@@ -122,7 +127,19 @@ class Sale(Base):
         doc="Point de vente associé à la vente",
     )
 
-    # === Méthodes utilitaires ===
+    # ============================================================
+    # ⚙️ Alias et calculs automatiques
+    # ============================================================
+    @property
+    def total_price(self) -> float:
+        """Alias pour compatibilité avec OrderItem.total_price."""
+        return self.revenue or 0.0
+
+    @total_price.setter
+    def total_price(self, value: float):
+        """Permet d’affecter un total en utilisant l’alias `total_price`."""
+        self.revenue = value or 0.0
+
     def compute_margin(self, recipe_cost: float | None = None) -> None:
         """Calcule et met à jour la marge brute (revenu - coût recette)."""
         try:
@@ -141,6 +158,9 @@ class Sale(Base):
         except Exception:
             return 0.0
 
+    # ============================================================
+    # 🧾 Sérialisation & affichage
+    # ============================================================
     def as_dict(self) -> dict:
         """Retourne une version simplifiée pour API / dashboard."""
         return {
@@ -166,9 +186,9 @@ class Sale(Base):
         )
 
 
-# =========================================================
-# 🔹 Événement SQLAlchemy — auto-remplissage de la date
-# =========================================================
+# ============================================================
+# 🧠 Événement SQLAlchemy : auto-remplissage de la date
+# ============================================================
 @event.listens_for(Sale, "before_insert")
 def set_default_sale_date(mapper, connection, target):
     """

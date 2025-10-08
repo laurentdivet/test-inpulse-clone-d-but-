@@ -28,8 +28,9 @@ class Store(Base):
     __tablename__ = "stores"
     __table_args__ = (
         sa.UniqueConstraint("code", name="uq_store_code"),
+        sa.UniqueConstraint("name", name="uq_store_name"),  # ✅ Nom unique
         sa.Index("ix_store_city", "city"),
-        {"extend_existing": True},  # ✅ empêche le doublon de table
+        {"extend_existing": True},
     )
 
     # ============================================================
@@ -143,7 +144,7 @@ class Store(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
         lazy="selectin",
-        doc="Prévisions de ventes agrégées liées à ce point de vente.",
+        doc="Prévisions agrégées générées pour ce point de vente.",
     )
 
     forecast_details: Mapped[list["ForecastDetail"]] = relationship(
@@ -152,7 +153,7 @@ class Store(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
         lazy="selectin",
-        doc="Prévisions détaillées liées à ce point de vente (jour + produit).",
+        doc="Prévisions détaillées (jour + produit) liées à ce point de vente.",
     )
 
     # ============================================================
