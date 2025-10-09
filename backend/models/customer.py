@@ -1,11 +1,19 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
-Modèle : Customer
-----------------------------------------
+============================================================
+Modèle : Customer (harmonisé DB)
+------------------------------------------------------------
 Représente un client (particulier ou professionnel).
-Permet d’historiser ses commandes et d’en extraire des statistiques
-(chiffre d’affaires, date de dernière commande, etc.).
+Permet d’historiser ses commandes et d’en extraire des statistiques :
+- chiffre d’affaires cumulé
+- date de dernière commande
+- statut actif/inactif
+============================================================
 """
 
+from __future__ import annotations
+from datetime import datetime
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
@@ -15,97 +23,116 @@ from backend.db import Base
 
 class Customer(Base):
     __tablename__ = "customers"
+    __table_args__ = (
+        sa.UniqueConstraint("email", name="uq_customer_email"),
+        sa.Index("ix_customer_email", "email"),
+        sa.Index("ix_customer_name", "name"),
+        sa.Index("ix_customer_city", "city"),
+        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
+    )
 
-    # === Colonnes principales ===
+    # ============================================================
+    # 🧱 Colonnes principales
+    # ============================================================
     id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
         comment="Identifiant unique du client",
     )
 
     name: Mapped[str] = mapped_column(
-        sa.String(255),
+        sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=False,
-        index=True,
         comment="Nom complet du client (particulier ou entreprise)",
     )
 
     email: Mapped[str | None] = mapped_column(
-        sa.String(255),
-        unique=True,
+        sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        index=True,
-        comment="Adresse email unique du client",
+        unique=True,
+        comment="Adresse email unique du client (peut être NULL si non communiquée)",
     )
 
     phone: Mapped[str | None] = mapped_column(
-        sa.String(50),
+        sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=True,
         comment="Numéro de téléphone du client",
     )
 
     city: Mapped[str | None] = mapped_column(
-        sa.String(100),
+        sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
         comment="Ville du client",
     )
 
     country: Mapped[str] = mapped_column(
-        sa.String(100),
+        sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=False,
         server_default=text("'France'"),
         comment="Pays du client",
     )
 
+    # ✅ Harmonisation BOOLEAN / TINYINT(1)
     is_active: Mapped[bool] = mapped_column(
-        sa.Boolean().with_variant(mysql.TINYINT(1), "mysql"),
+        sa.Boolean(create_constraint=False).with_variant(mysql.TINYINT(1), "mysql"),
         nullable=False,
         server_default=text("1"),
         comment="Client actif (1) ou inactif (0)",
     )
 
-    created_at: Mapped[sa.DateTime] = mapped_column(
+    created_at: Mapped[datetime] = mapped_column(
         sa.DateTime,
-        server_default=func.current_timestamp(),
         nullable=False,
+        server_default=func.current_timestamp(),
         comment="Date de création du client dans le système",
     )
 
-    updated_at: Mapped[sa.DateTime] = mapped_column(
+    updated_at: Mapped[datetime] = mapped_column(
         sa.DateTime,
-        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         nullable=False,
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         comment="Date de dernière mise à jour du profil client",
     )
 
-    # === Relations ===
+    # ============================================================
+    # 🔗 Relations ORM
+    # ============================================================
     orders: Mapped[list["Order"]] = relationship(
         "Order",
         back_populates="customer",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Commandes passées par ce client",
+        doc="Commandes passées par ce client.",
     )
 
-    # === Méthodes utilitaires ===
+    # ============================================================
+    # ⚙️ Méthodes utilitaires
+    # ============================================================
     def total_spent(self) -> float:
         """Retourne le total dépensé par le client sur toutes ses commandes."""
-        if not self.orders:
+        try:
+            if not self.orders:
+                return 0.0
+            return round(sum(float(order.total_amount or 0.0) for order in self.orders), 2)
+        except Exception:
             return 0.0
-        return round(sum(order.total_amount or 0.0 for order in self.orders), 2)
 
-    def last_order_date(self):
-        """Retourne la date de la dernière commande passée (ou None)."""
-        if not self.orders:
+    def last_order_date(self) -> datetime | None:
+        """Retourne la date de la dernière commande passée (ou None si aucune)."""
+        try:
+            if not self.orders:
+                return None
+            dates = [o.created_at for o in self.orders if o.created_at]
+            return max(dates) if dates else None
+        except Exception:
             return None
-        return max(
-            (order.created_at for order in self.orders if order.created_at),
-            default=None,
-        )
 
+    # ============================================================
+    # 🧮 Sérialisation
+    # ============================================================
     def as_dict(self) -> dict:
-        """Retourne un dictionnaire simplifié (API / dashboard)."""
+        """Retourne un dictionnaire complet pour API / dashboard."""
         return {
             "id": self.id,
             "name": self.name,
@@ -113,16 +140,18 @@ class Customer(Base):
             "phone": self.phone,
             "city": self.city,
             "country": self.country,
-            "is_active": self.is_active,
+            "is_active": bool(self.is_active),
             "total_spent": self.total_spent(),
             "last_order_date": (
                 self.last_order_date().isoformat() if self.last_order_date() else None
             ),
-            "created_at": self.created_at,
-            "updated_at": self.updated_at,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
-    # === Représentation lisible ===
+    # ============================================================
+    # 🧾 Représentation lisible
+    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<Customer(id={self.id}, name='{self.name}', "

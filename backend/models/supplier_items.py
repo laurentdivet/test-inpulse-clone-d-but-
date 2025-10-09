@@ -1,30 +1,52 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
-Modèle : SupplierItem
-----------------------------------------
-Associe un fournisseur à un article d'inventaire (InventoryItem) avec un tarif d'achat.
-Permet de gérer plusieurs tarifs fournisseurs pour un même produit ou une même commande.
+============================================================
+Modèle : SupplierItem (harmonisé DB)
+------------------------------------------------------------
+Associe un fournisseur à un article d'inventaire (InventoryItem)
+avec un tarif d'achat. Permet de gérer plusieurs tarifs fournisseurs
+pour un même produit ou une même commande.
+============================================================
 """
+
+from __future__ import annotations
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import func
+from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.db import Base
 
 
 class SupplierItem(Base):
-    __tablename__ = "supplier_items"
+    """
+    Table : supplier_items
+    ----------------------
+    Lien entre un fournisseur, un article et une commande,
+    incluant le prix unitaire et la quantité.
+    """
 
-    # === Colonnes principales ===
+    __tablename__ = "supplier_items"
+    __table_args__ = (
+        sa.Index("ix_supplier_items_supplier_id", "supplier_id"),
+        sa.Index("ix_supplier_items_inventory_item_id", "inventory_item_id"),
+        sa.Index("ix_supplier_items_order_id", "order_id"),
+        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
+    )
+
+    # ============================================================
+    # 🧱 Colonnes principales
+    # ============================================================
     id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
         comment="Identifiant unique de la ligne fournisseur-article",
     )
 
     supplier_id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("suppliers.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
         index=True,
@@ -32,7 +54,7 @@ class SupplierItem(Base):
     )
 
     inventory_item_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("inventory_items.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
@@ -40,7 +62,7 @@ class SupplierItem(Base):
     )
 
     order_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("supplier_orders.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
@@ -50,15 +72,15 @@ class SupplierItem(Base):
     price: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
-        server_default="0.0",
+        server_default=text("0.0"),
         comment="Prix unitaire d'achat HT",
     )
 
     currency: Mapped[str] = mapped_column(
-        sa.String(10),
+        sa.String(10, collation="utf8mb4_unicode_ci"),
         nullable=False,
-        server_default="EUR",
-        comment="Devise du prix unitaire (ex: EUR, USD)",
+        server_default=text("'EUR'"),
+        comment="Devise du prix unitaire (ex : EUR, USD)",
     )
 
     quantity: Mapped[float | None] = mapped_column(
@@ -81,7 +103,9 @@ class SupplierItem(Base):
         comment="Date de dernière mise à jour de la ligne",
     )
 
-    # === Relations ORM ===
+    # ============================================================
+    # 🔗 Relations ORM
+    # ============================================================
     supplier: Mapped["Supplier"] = relationship(
         "Supplier",
         back_populates="supplier_items",
@@ -93,7 +117,7 @@ class SupplierItem(Base):
         "InventoryItem",
         back_populates="supplier_items",
         lazy="joined",
-        doc="Article d’inventaire fourni.",
+        doc="Article d’inventaire fourni par ce fournisseur.",
     )
 
     order: Mapped["SupplierOrder"] = relationship(
@@ -103,7 +127,9 @@ class SupplierItem(Base):
         doc="Commande fournisseur à laquelle appartient cette ligne, le cas échéant.",
     )
 
-    # === Méthodes utilitaires ===
+    # ============================================================
+    # ⚙️ Méthodes utilitaires
+    # ============================================================
     def compute_total_cost(self) -> float:
         """Recalcule le coût total de la ligne (prix × quantité)."""
         try:
@@ -131,7 +157,9 @@ class SupplierItem(Base):
             "last_updated": self.last_updated.isoformat() if self.last_updated else None,
         }
 
-    # === Représentation ===
+    # ============================================================
+    # 🧾 Représentation lisible
+    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<SupplierItem(id={self.id}, supplier_id={self.supplier_id}, "

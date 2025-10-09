@@ -1,9 +1,12 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : MenuItem
+Modèle : MenuItem (harmonisé DB)
 ------------------------------------------------------------
 Représente un produit vendable (ex : Pizza Margherita, Tiramisu...).
-Connecté à sa recette, ses ventes, ses prévisions et son fournisseur.
+Connecté à sa recette, son fournisseur, ses ventes, ses commandes
+et ses prévisions (Forecast / ForecastDetail).
 ============================================================
 """
 
@@ -15,34 +18,48 @@ from backend.db import Base
 
 
 class MenuItem(Base):
-    __tablename__ = "menu_items"
+    """
+    Table : menu_items
+    ------------------
+    Produit vendable : un plat, dessert, boisson...
+    Relié à une recette (pour le coût), un fournisseur et ses ventes.
+    """
 
-    # === Colonnes principales ===
+    __tablename__ = "menu_items"
+    __table_args__ = (
+        sa.UniqueConstraint("name", name="uq_menuitem_name"),
+        sa.UniqueConstraint("ean", name="uq_menuitem_ean"),
+        sa.Index("ix_menuitem_name", "name"),
+        sa.Index("ix_menuitem_category", "category"),
+        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
+    )
+
+    # ============================================================
+    # 🧱 Colonnes principales
+    # ============================================================
     id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
         comment="Identifiant unique du produit vendable",
     )
 
     name: Mapped[str] = mapped_column(
-        sa.String(255),
+        sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=False,
         unique=True,
-        index=True,
         comment="Nom commercial du produit (ex : Pizza Margherita)",
     )
 
     ean: Mapped[str | None] = mapped_column(
-        sa.String(20),
+        sa.String(20, collation="utf8mb4_unicode_ci"),
         nullable=True,
         unique=True,
-        index=True,
         comment="Code-barres EAN/UPC du produit (optionnel, pour import POS/API)",
     )
 
     category: Mapped[str | None] = mapped_column(
-        sa.String(100),
+        sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
         comment="Catégorie culinaire (Italien, Dessert, Asiatique...)",
     )
@@ -54,39 +71,45 @@ class MenuItem(Base):
         comment="Prix de vente TTC (€)",
     )
 
-    # === Clés étrangères ===
+    # ============================================================
+    # 🔗 Clés étrangères
+    # ============================================================
     recipe_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("recipes.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
-        comment="Recette associée au produit (1:1)",
+        comment="Recette associée au produit (1:1).",
     )
 
     supplier_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("suppliers.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
-        comment="Fournisseur principal de ce produit",
+        comment="Fournisseur principal du produit (optionnel).",
     )
 
-    # === Métadonnées ===
+    # ============================================================
+    # 🕓 Métadonnées
+    # ============================================================
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Date de création du produit",
+        comment="Date de création du produit.",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
-        comment="Dernière mise à jour du produit",
+        comment="Dernière mise à jour du produit.",
     )
 
-    # === Relations ORM ===
+    # ============================================================
+    # 🔗 Relations ORM
+    # ============================================================
     recipe: Mapped["Recipe"] = relationship(
         "Recipe",
         back_populates="menu_item",
@@ -131,10 +154,12 @@ class MenuItem(Base):
         back_populates="menu_item",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Détails des prévisions (ventes journalières, météo, etc.).",
+        doc="Prévisions détaillées (jour + produit + magasin).",
     )
 
-    # === Méthodes utilitaires ===
+    # ============================================================
+    # ⚙️ Méthodes utilitaires
+    # ============================================================
     def compute_recipe_cost(self) -> float:
         """Calcule le coût total de production basé sur la recette associée."""
         if not self.recipe or not getattr(self.recipe, "recipe_ingredients", None):
@@ -157,6 +182,9 @@ class MenuItem(Base):
         margin = self.gross_margin()
         return round((margin / self.selling_price) * 100, 2)
 
+    # ============================================================
+    # 🧮 Sérialisation
+    # ============================================================
     def as_dict(self) -> dict:
         """Retourne un résumé complet pour API ou dashboard."""
         return {
@@ -174,7 +202,10 @@ class MenuItem(Base):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
-    def __repr__(self):
+    # ============================================================
+    # 🧾 Représentation lisible
+    # ============================================================
+    def __repr__(self) -> str:
         return (
             f"<MenuItem(id={self.id}, name='{self.name}', ean='{self.ean}', "
             f"category='{self.category}', price={self.selling_price}, "

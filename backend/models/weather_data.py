@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
-Modèle : WeatherData
-----------------------------------------
+============================================================
+Modèle : WeatherData (harmonisé DB)
+------------------------------------------------------------
 Stocke les données météorologiques quotidiennes issues de l’API OpenWeather.
 Utilisé par le pipeline Inpulse-AI Clone pour enrichir les prévisions de ventes.
+============================================================
 """
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import func
+from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column
 from backend.db import Base
 
@@ -20,26 +23,27 @@ class WeatherData(Base):
     Contient les relevés météo par jour et par localisation.
 
     Champs :
-    - date : date du relevé
-    - location : ville ou site concerné
-    - temperature : température moyenne
-    - temp_min / temp_max : extrêmes journalières
-    - humidity : humidité moyenne (%)
-    - rain_mm : précipitations sur 24 h (mm)
-    - wind_speed : vitesse moyenne du vent (km/h)
-    - weather_desc : description textuelle (ex : "ciel dégagé")
+      - date : date du relevé
+      - location : ville ou site concerné
+      - temperature : température moyenne
+      - temp_min / temp_max : extrêmes journalières
+      - humidity : humidité moyenne (%)
+      - rain_mm : précipitations sur 24 h (mm)
+      - wind_speed : vitesse moyenne du vent (km/h)
+      - weather_desc : description textuelle (ex : "ciel dégagé")
     """
 
     __tablename__ = "weather_data"
-
-    # 🔐 Contrainte d’unicité pour éviter les doublons par jour et par localisation
     __table_args__ = (
         sa.UniqueConstraint("date", "location", name="uq_weather_date_location"),
+        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
     )
 
-    # === Colonnes principales ===
+    # ============================================================
+    # 🌦 Colonnes principales
+    # ============================================================
     id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
         comment="Identifiant unique du relevé météo",
@@ -54,7 +58,7 @@ class WeatherData(Base):
     )
 
     location: Mapped[str] = mapped_column(
-        sa.String(100),
+        sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=False,
         index=True,
         comment="Ville ou site concerné par le relevé",
@@ -66,38 +70,46 @@ class WeatherData(Base):
         nullable=True,
         comment="Température moyenne du jour (°C)",
     )
+
     temp_min: Mapped[float | None] = mapped_column(
         sa.Float,
         nullable=True,
         comment="Température minimale du jour (°C)",
     )
+
     temp_max: Mapped[float | None] = mapped_column(
         sa.Float,
         nullable=True,
         comment="Température maximale du jour (°C)",
     )
+
     humidity: Mapped[float | None] = mapped_column(
         sa.Float,
         nullable=True,
         comment="Humidité moyenne (%)",
     )
+
     rain_mm: Mapped[float | None] = mapped_column(
         sa.Float,
         nullable=True,
         comment="Précipitations sur 24 h (mm)",
     )
+
     wind_speed: Mapped[float | None] = mapped_column(
         sa.Float,
         nullable=True,
         comment="Vitesse moyenne du vent (km/h)",
     )
+
     weather_desc: Mapped[str | None] = mapped_column(
-        sa.String(150),
+        sa.String(150, collation="utf8mb4_unicode_ci"),
         nullable=True,
         comment="Description textuelle du temps observé (ex : ciel dégagé)",
     )
 
-    # === Métadonnées ===
+    # ============================================================
+    # 🕒 Métadonnées
+    # ============================================================
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         server_default=func.current_timestamp(),
@@ -107,13 +119,14 @@ class WeatherData(Base):
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         nullable=False,
         comment="Date de dernière mise à jour du relevé",
     )
 
-    # === Méthodes utilitaires ===
+    # ============================================================
+    # 🧮 Méthodes utilitaires
+    # ============================================================
     def as_dict(self) -> dict:
         """Retourne le relevé sous forme de dictionnaire (API / export CSV)."""
         return {
@@ -131,6 +144,9 @@ class WeatherData(Base):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
+    # ============================================================
+    # 🧾 Représentation lisible
+    # ============================================================
     def __repr__(self) -> str:
         """Affichage lisible dans les logs ou la console."""
         return (

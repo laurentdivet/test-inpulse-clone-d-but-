@@ -2,36 +2,51 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : Order
+Modèle : Order (harmonisé DB)
 ------------------------------------------------------------
-Représente une commande client (POS, e-commerce, API, etc.).
-
-Chaque commande :
-- est liée à un client (facultatif)
-- est rattachée à un magasin (Store)
-- contient plusieurs OrderItem (détails produits)
-- peut générer des ventes (Sales)
-
-Inclut des méthodes utilitaires pour calculer le total,
-le nombre d’articles, etc.
+- Aligne les types / collations sur MySQL (utf8mb4_unicode_ci)
+- Conserve la logique métier et les relations ORM
 ============================================================
 """
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import func
+from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.db import Base
 
+# ============================================================
+# ⚙️ Constantes
+# ============================================================
+ORDER_STATUS_VALUES = ("pending", "completed", "cancelled")
+
 
 class Order(Base):
+    """
+    Table : orders
+    --------------------
+    Représente une commande client.
+    Chaque commande peut appartenir à un client et un point de vente,
+    et contient plusieurs lignes d’articles (`OrderItem`).
+    """
+
     __tablename__ = "orders"
+    __table_args__ = (
+        # Index de performance
+        sa.Index("ix_orders_store_id", "store_id"),
+        sa.Index("ix_orders_customer_id", "customer_id"),
+        sa.Index("ix_orders_order_date", "order_date"),
+        # Enum simulé via VARCHAR + contrainte CHECK
+        sa.CheckConstraint(f"status IN {ORDER_STATUS_VALUES}", name="ck_orders_status_values"),
+        # Paramètres MySQL
+        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
+    )
 
     # ============================================================
     # 🧱 Colonnes principales
     # ============================================================
     id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
         comment="Identifiant unique de la commande client",
@@ -39,16 +54,16 @@ class Order(Base):
 
     # --- Magasin associé ---
     store_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("stores.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
         comment="Magasin (Store) associé à la commande",
     )
 
-    # --- Client associé (optionnel) ---
+    # --- Client associé ---
     customer_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("customers.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
@@ -58,19 +73,21 @@ class Order(Base):
     total_amount: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
-        server_default="0.0",
+        server_default=text("0.0"),
         comment="Montant total de la commande (€ TTC)",
     )
 
+    # --- Statut ---
     status: Mapped[str] = mapped_column(
-        sa.Enum("pending", "completed", "cancelled", name="order_status"),
+        sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=False,
-        server_default="pending",
-        comment="Statut de la commande (en attente, terminée, annulée)",
+        server_default=text("'pending'"),
+        comment="Statut de la commande (pending, completed, cancelled)",
     )
 
+    # --- Origine système ---
     source_system: Mapped[str | None] = mapped_column(
-        sa.String(100),
+        sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
         comment="Origine de la commande (POS, WooCommerce, Deliverect, API, etc.)",
     )
@@ -78,6 +95,7 @@ class Order(Base):
     order_date: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
+        index=True,
         server_default=func.current_timestamp(),
         comment="Date et heure de création de la commande",
     )
@@ -92,8 +110,7 @@ class Order(Base):
     updated_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         comment="Dernière mise à jour en base",
     )
 
@@ -127,7 +144,7 @@ class Order(Base):
         back_populates="order",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Enregistrements de ventes générés à partir de cette commande.",
+        doc="Lignes de ventes issues de cette commande.",
     )
 
     # ============================================================
@@ -145,18 +162,21 @@ class Order(Base):
 
     def item_count(self) -> int:
         """Retourne le nombre total d’articles (quantités cumulées)."""
-        return int(sum(item.quantity or 0 for item in (self.order_items or [])))
+        try:
+            return int(sum((item.quantity or 0) for item in (self.order_items or [])))
+        except Exception:
+            return 0
 
     def average_item_price(self) -> float:
         """Retourne le prix moyen par article vendu."""
-        total_qty = self.item_count()
-        return round(self.total_amount / total_qty, 2) if total_qty > 0 else 0.0
+        qty = self.item_count()
+        return round(self.total_amount / qty, 2) if qty > 0 else 0.0
 
-    def mark_completed(self):
+    def mark_completed(self) -> None:
         """Marque la commande comme terminée."""
         self.status = "completed"
 
-    def cancel(self, reason: str | None = None):
+    def cancel(self, reason: str | None = None) -> None:
         """Annule la commande avec une raison optionnelle."""
         self.status = "cancelled"
         if reason:
@@ -167,6 +187,9 @@ class Order(Base):
         """Renvoie True si la commande est marquée comme terminée."""
         return self.status == "completed"
 
+    # ============================================================
+    # 🧮 Sérialisation / affichage
+    # ============================================================
     def as_dict(self) -> dict:
         """Retourne une représentation simplifiée pour API / dashboard."""
         return {
@@ -183,9 +206,6 @@ class Order(Base):
             "average_item_price": self.average_item_price(),
         }
 
-    # ============================================================
-    # 🧾 Représentation lisible
-    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<Order(id={self.id}, store_id={self.store_id}, customer_id={self.customer_id}, "

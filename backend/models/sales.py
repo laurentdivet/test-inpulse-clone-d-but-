@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : Sale
+Modèle : Sale (harmonisé DB)
 ------------------------------------------------------------
 Représente une ligne de vente individuelle issue d’une commande client.
 Permet le calcul du chiffre d’affaires, de la marge brute,
@@ -10,6 +10,7 @@ et alimente les prévisions de ventes et les dashboards.
 ============================================================
 """
 
+from __future__ import annotations
 from datetime import date
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
@@ -20,20 +21,32 @@ from backend.db import Base
 
 
 class Sale(Base):
+    """
+    Table : sales
+    --------------------
+    Lignes de ventes associées à des commandes, produits et points de vente.
+    """
+
     __tablename__ = "sales"
+    __table_args__ = (
+        sa.Index("ix_sales_date", "date"),
+        sa.Index("ix_sales_store_id", "store_id"),
+        sa.Index("ix_sales_menu_item_id", "menu_item_id"),
+        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
+    )
 
     # ============================================================
-    # 🧩 Colonnes principales
+    # 🧱 Colonnes principales
     # ============================================================
     id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
         comment="Identifiant unique de la vente",
     )
 
     order_id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("orders.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
         index=True,
@@ -41,7 +54,7 @@ class Sale(Base):
     )
 
     menu_item_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("menu_items.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
@@ -49,7 +62,7 @@ class Sale(Base):
     )
 
     store_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("stores.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
@@ -84,9 +97,9 @@ class Sale(Base):
     )
 
     source_system: Mapped[str | None] = mapped_column(
-        sa.String(100),
+        sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Système source (ex: Square, Deliverect, CSV, POS API...)",
+        comment="Système source (ex : Square, Deliverect, CSV, POS API...)",
     )
 
     created_at: Mapped[sa.DateTime] = mapped_column(
@@ -110,25 +123,25 @@ class Sale(Base):
         "Order",
         back_populates="sales",
         lazy="joined",
-        doc="Commande liée à cette vente",
+        doc="Commande liée à cette vente.",
     )
 
     menu_item: Mapped["MenuItem"] = relationship(
         "MenuItem",
         back_populates="sales",
         lazy="joined",
-        doc="Produit vendu dans cette ligne",
+        doc="Produit vendu dans cette ligne.",
     )
 
     store: Mapped["Store"] = relationship(
         "Store",
         back_populates="sales",
         lazy="joined",
-        doc="Point de vente associé à la vente",
+        doc="Point de vente associé à la vente.",
     )
 
     # ============================================================
-    # ⚙️ Alias et calculs automatiques
+    # ⚙️ Calculs et alias
     # ============================================================
     @property
     def total_price(self) -> float:
@@ -174,8 +187,8 @@ class Sale(Base):
             "gross_margin": self.gross_margin,
             "date": self.date.isoformat() if self.date else None,
             "source_system": self.source_system,
-            "created_at": self.created_at,
-            "updated_at": self.updated_at,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
     def __repr__(self) -> str:
@@ -192,7 +205,7 @@ class Sale(Base):
 @event.listens_for(Sale, "before_insert")
 def set_default_sale_date(mapper, connection, target):
     """
-    Si la date n’est pas fournie, on insère la date du jour.
+    Si la date n’est pas fournie, on insère automatiquement la date du jour.
     Évite les erreurs d’intégrité lors des seeds ou imports CSV.
     """
     if not target.date:

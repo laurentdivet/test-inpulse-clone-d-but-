@@ -1,6 +1,8 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : Recipe
+Modèle : Recipe (harmonisé DB)
 ------------------------------------------------------------
 Représente une recette associée à un produit vendable (MenuItem).
 Chaque recette contient plusieurs RecipeIngredient (ingrédients + quantités)
@@ -16,35 +18,44 @@ from backend.db import Base
 
 
 class Recipe(Base):
+    """
+    Table : recipes
+    --------------------
+    Contient les définitions des recettes associées aux produits vendables.
+    """
+
     __tablename__ = "recipes"
     __table_args__ = (
         sa.UniqueConstraint("name", name="uq_recipe_name"),
-        sa.Index("ix_recipe_name", "name"),
+        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
     )
 
-    # === Colonnes principales ===
+    # ============================================================
+    # 🧱 Colonnes principales
+    # ============================================================
     id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
         comment="Identifiant unique de la recette",
     )
 
     name: Mapped[str] = mapped_column(
-        sa.String(255),
+        sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=False,
         unique=True,
-        index=True,
         comment="Nom de la recette (ex: Pizza Margherita, Sauce Tomate Maison)",
     )
 
     description: Mapped[str | None] = mapped_column(
-        sa.Text,
+        sa.Text(collation="utf8mb4_unicode_ci"),
         nullable=True,
         comment="Description libre ou instructions de préparation",
     )
 
-    # === Métadonnées ===
+    # ============================================================
+    # 🕒 Métadonnées
+    # ============================================================
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
@@ -59,7 +70,9 @@ class Recipe(Base):
         comment="Dernière mise à jour de la recette",
     )
 
-    # === Relations ORM ===
+    # ============================================================
+    # 🔗 Relations ORM
+    # ============================================================
     menu_item: Mapped["MenuItem"] = relationship(
         "MenuItem",
         back_populates="recipe",
@@ -76,7 +89,9 @@ class Recipe(Base):
         doc="Ingrédients utilisés dans cette recette et leurs quantités.",
     )
 
-    # === Méthodes utilitaires ===
+    # ============================================================
+    # ⚙️ Méthodes utilitaires
+    # ============================================================
     def total_cost(self) -> float:
         """
         Calcule le coût total de la recette :
@@ -114,7 +129,9 @@ class Recipe(Base):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
-    # === Représentation lisible ===
+    # ============================================================
+    # 🧾 Représentation lisible
+    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<Recipe(id={self.id}, name='{self.name}', "

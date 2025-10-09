@@ -1,30 +1,56 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
-Modèle : SupplierOrder
-----------------------------------------
+============================================================
+Modèle : SupplierOrder (harmonisé DB)
+------------------------------------------------------------
 Représente une commande passée à un fournisseur.
-Utilisée pour générer les bons de commande PDF, suivre les statuts et les réceptions.
+Utilisée pour générer les bons de commande PDF,
+suivre les statuts et les réceptions.
+============================================================
 """
+
+from __future__ import annotations
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import func
+from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.db import Base
 
 
-class SupplierOrder(Base):
-    __tablename__ = "supplier_orders"
+# ============================================================
+# 📦 Statuts possibles de commande fournisseur
+# ============================================================
+SUPPLIER_ORDER_STATUS = ("pending", "sent", "received", "cancelled")
 
-    # === Colonnes principales ===
+
+class SupplierOrder(Base):
+    """
+    Table : supplier_orders
+    -----------------------
+    Contient l'ensemble des commandes passées auprès des fournisseurs.
+    """
+
+    __tablename__ = "supplier_orders"
+    __table_args__ = (
+        sa.Index("ix_supplier_orders_supplier_id", "supplier_id"),
+        sa.Index("ix_supplier_orders_order_date", "order_date"),
+        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
+    )
+
+    # ============================================================
+    # 🧱 Colonnes principales
+    # ============================================================
     id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
         comment="Identifiant unique de la commande fournisseur",
     )
 
     supplier_id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("suppliers.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
         index=True,
@@ -32,14 +58,14 @@ class SupplierOrder(Base):
     )
 
     order_reference: Mapped[str | None] = mapped_column(
-        sa.String(100),
+        sa.String(100, collation="utf8mb4_unicode_ci"),
         unique=True,
         nullable=True,
-        comment="Référence interne ou externe unique de la commande (ex: PO-2025-001)",
+        comment="Référence interne ou externe unique de la commande (ex : PO-2025-001)",
     )
 
     notes: Mapped[str | None] = mapped_column(
-        sa.Text,
+        sa.Text(collation="utf8mb4_unicode_ci"),
         nullable=True,
         comment="Notes ou commentaires internes relatifs à la commande",
     )
@@ -47,21 +73,22 @@ class SupplierOrder(Base):
     total_amount: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
-        server_default="0.0",
+        server_default=text("0.0"),
         comment="Montant total de la commande (€)",
     )
 
     currency: Mapped[str] = mapped_column(
-        sa.String(10),
+        sa.String(10, collation="utf8mb4_unicode_ci"),
         nullable=False,
-        server_default="EUR",
+        server_default=text("'EUR'"),
         comment="Devise utilisée pour la commande",
     )
 
+    # ✅ Harmonisation : ENUM pour correspondance parfaite avec la DB
     status: Mapped[str] = mapped_column(
-        sa.Enum("pending", "sent", "received", "cancelled", name="supplier_order_status"),
+        sa.Enum(*SUPPLIER_ORDER_STATUS, name="supplier_order_status_enum"),
         nullable=False,
-        server_default="pending",
+        server_default=text("'pending'"),
         index=True,
         comment="Statut actuel de la commande fournisseur",
     )
@@ -89,12 +116,13 @@ class SupplierOrder(Base):
     updated_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         comment="Horodatage de dernière mise à jour de la commande",
     )
 
-    # === Relations ORM ===
+    # ============================================================
+    # 🔗 Relations ORM
+    # ============================================================
     supplier: Mapped["Supplier"] = relationship(
         "Supplier",
         back_populates="supplier_orders",
@@ -110,30 +138,29 @@ class SupplierOrder(Base):
         doc="Lignes d’articles (SupplierItem) associées à la commande.",
     )
 
-    # === Méthodes utilitaires ===
+    # ============================================================
+    # ⚙️ Méthodes utilitaires
+    # ============================================================
     def compute_total(self) -> float:
         """Recalcule le total de la commande à partir des items liés."""
         try:
-            if not self.items:
-                self.total_amount = 0.0
-            else:
-                self.total_amount = round(
-                    sum(float(item.total_cost or 0.0) for item in self.items), 2
-                )
+            self.total_amount = round(
+                sum(float(item.total_cost or 0.0) for item in (self.items or [])), 2
+            )
         except Exception:
             self.total_amount = 0.0
         return self.total_amount
 
-    def mark_sent(self):
+    def mark_sent(self) -> None:
         """Marque la commande comme envoyée au fournisseur."""
         self.status = "sent"
 
-    def mark_received(self):
+    def mark_received(self) -> None:
         """Marque la commande comme reçue et enregistre la date de réception."""
         self.status = "received"
         self.received_date = func.now()
 
-    def cancel(self, reason: str | None = None):
+    def cancel(self, reason: str | None = None) -> None:
         """Annule la commande (optionnellement avec une note)."""
         self.status = "cancelled"
         if reason:
@@ -144,7 +171,7 @@ class SupplierOrder(Base):
         return self.status == "received"
 
     def as_dict(self) -> dict:
-        """Retourne une représentation simplifiée (utile pour API / dashboard)."""
+        """Retourne une représentation simplifiée (API / dashboard)."""
         return {
             "id": self.id,
             "supplier_id": self.supplier_id,
@@ -158,7 +185,9 @@ class SupplierOrder(Base):
             "notes": self.notes,
         }
 
-    # === Représentation ===
+    # ============================================================
+    # 🧾 Représentation lisible
+    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<SupplierOrder(id={self.id}, supplier_id={self.supplier_id}, "

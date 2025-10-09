@@ -1,6 +1,8 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : Ingredient
+Modèle : Ingredient (harmonisé DB)
 ------------------------------------------------------------
 Représente un ingrédient de base utilisé dans les recettes.
 Chaque ingrédient peut provenir d’un fournisseur
@@ -16,23 +18,34 @@ from backend.db import Base
 
 
 class Ingredient(Base):
+    """
+    Table : ingredients
+    -------------------
+    Ingrédient de base utilisé dans les recettes.
+    Chaque ingrédient peut être lié à un fournisseur principal
+    et utilisé dans plusieurs recettes via RecipeIngredient.
+    """
+
     __tablename__ = "ingredients"
     __table_args__ = (
         sa.UniqueConstraint("name", name="uq_ingredient_name"),
         sa.Index("ix_ingredient_name", "name"),
         sa.Index("ix_ingredient_supplier_id", "supplier_id"),
+        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
     )
 
-    # === Colonnes principales ===
+    # ============================================================
+    # 🧱 Colonnes principales
+    # ============================================================
     id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
         comment="Identifiant unique de l’ingrédient",
     )
 
     name: Mapped[str] = mapped_column(
-        sa.String(255),
+        sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=False,
         unique=True,
         index=True,
@@ -40,7 +53,7 @@ class Ingredient(Base):
     )
 
     unit: Mapped[str] = mapped_column(
-        sa.String(50),
+        sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=False,
         server_default=text("'g'"),
         comment="Unité de mesure (ex : g, L, pièce)",
@@ -61,21 +74,25 @@ class Ingredient(Base):
     )
 
     allergen: Mapped[str | None] = mapped_column(
-        sa.String(255),
+        sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
         comment="Allergène éventuel (ex : gluten, lactose, soja)",
     )
 
-    # === Relation fournisseur ===
+    # ============================================================
+    # 🔗 Clé étrangère fournisseur
+    # ============================================================
     supplier_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("suppliers.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
         comment="Fournisseur principal associé à cet ingrédient",
     )
 
-    # === Métadonnées ===
+    # ============================================================
+    # 🕓 Métadonnées
+    # ============================================================
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
@@ -90,7 +107,9 @@ class Ingredient(Base):
         comment="Date de dernière mise à jour de l’ingrédient",
     )
 
-    # === Relations ORM ===
+    # ============================================================
+    # 🔗 Relations ORM
+    # ============================================================
     supplier: Mapped["Supplier"] = relationship(
         "Supplier",
         back_populates="ingredients",
@@ -106,30 +125,29 @@ class Ingredient(Base):
         doc="Liste des recettes utilisant cet ingrédient.",
     )
 
-    # === Méthodes utilitaires ===
+    # ============================================================
+    # ⚙️ Méthodes utilitaires
+    # ============================================================
     def total_value(self) -> float:
-        """
-        Retourne la valeur totale du stock pour cet ingrédient :
-        (quantité × coût unitaire), arrondie à 2 décimales.
-        """
+        """Retourne la valeur totale du stock (quantité × coût unitaire)."""
         try:
             return round((float(self.quantity or 0.0)) * (float(self.cost or 0.0)), 2)
         except Exception:
             return 0.0
 
     def formatted_cost(self) -> str:
-        """
-        Retourne une version lisible du coût unitaire (ex : '2.50 €/kg').
-        Si l’unité est absente ou invalide, affiche simplement '€/u'.
-        """
+        """Retourne une version lisible du coût unitaire (ex : '2.50 €/kg')."""
         try:
             unit_display = self.unit.strip() if self.unit else "u"
             return f"{self.cost:.2f} €/{unit_display}"
         except Exception:
             return "0.00 €/u"
 
+    # ============================================================
+    # 🧮 Sérialisation
+    # ============================================================
     def as_dict(self) -> dict:
-        """Retourne une représentation sérialisable pour API / dashboard / export CSV."""
+        """Retourne une représentation sérialisable (API / dashboard / export CSV)."""
         return {
             "id": self.id,
             "name": self.name,
@@ -145,6 +163,9 @@ class Ingredient(Base):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
+    # ============================================================
+    # 🧾 Représentation lisible
+    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<Ingredient(id={self.id}, name='{self.name}', unit='{self.unit}', "

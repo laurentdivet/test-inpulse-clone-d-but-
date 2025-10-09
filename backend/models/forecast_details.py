@@ -1,7 +1,8 @@
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : ForecastDetail
+Modèle : ForecastDetail (harmonisé DB)
 ------------------------------------------------------------
 Détail journalier des prévisions de ventes par produit et
 par point de vente.
@@ -29,28 +30,28 @@ from backend.db import Base
 class ForecastDetail(Base):
     __tablename__ = "forecast_details"
     __table_args__ = (
-        # Empêche les doublons sur (forecast, store, produit, date)
+        # 🔐 Empêche les doublons sur la combinaison unique
         sa.UniqueConstraint(
             "forecast_id", "store_id", "menu_item_id", "forecast_date",
             name="uq_forecastdetail_unique_key",
         ),
         sa.Index("ix_forecastdetail_store_date", "store_id", "forecast_date"),
         sa.Index("ix_forecastdetail_item_date", "menu_item_id", "forecast_date"),
-        {"extend_existing": True},
+        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
     )
 
     # ============================================================
     # 🧱 Colonnes principales
     # ============================================================
     id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
         comment="Identifiant unique du détail de prévision",
     )
 
     forecast_id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("sales_forecasts.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
         index=True,
@@ -58,7 +59,7 @@ class ForecastDetail(Base):
     )
 
     store_id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("stores.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
         index=True,
@@ -66,7 +67,7 @@ class ForecastDetail(Base):
     )
 
     menu_item_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("menu_items.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
@@ -81,7 +82,7 @@ class ForecastDetail(Base):
     )
 
     # ============================================================
-    # 📈 Données de prévision et mesures
+    # 📈 Données de prévision
     # ============================================================
     predicted_sales: Mapped[float] = mapped_column(
         sa.Float,
@@ -110,7 +111,7 @@ class ForecastDetail(Base):
     )
 
     model_version: Mapped[str | None] = mapped_column(
-        sa.String(50),
+        sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=True,
         server_default=text("'xgb_v1'"),
         comment="Version du modèle ML utilisé (ex : xgb_v1, prophet_v2)",
@@ -119,7 +120,7 @@ class ForecastDetail(Base):
     confidence: Mapped[float | None] = mapped_column(
         sa.Float,
         nullable=True,
-        comment="Indice de confiance de la prédiction (0 – 1)",
+        comment="Indice de confiance de la prédiction (0 à 1)",
     )
 
     # ============================================================
@@ -185,7 +186,7 @@ class ForecastDetail(Base):
     )
 
     # ============================================================
-    # 🧮 Méthodes utilitaires
+    # ⚙️ Méthodes utilitaires
     # ============================================================
     def compute_metrics(self) -> None:
         """Calcule MAE, RMSE et MAPE si la vente réelle est connue."""
@@ -206,6 +207,9 @@ class ForecastDetail(Base):
             print(f"[WARN] ForecastDetail.compute_metrics() : {e}")
             self.mae = self.rmse = self.mape = None
 
+    # ============================================================
+    # 🧮 Sérialisation
+    # ============================================================
     def as_dict(self) -> dict:
         """Retourne une version sérialisable pour API / Dashboard."""
         return {
@@ -229,6 +233,9 @@ class ForecastDetail(Base):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
+    # ============================================================
+    # 🧾 Représentation lisible
+    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<ForecastDetail(id={self.id}, forecast_id={self.forecast_id}, "

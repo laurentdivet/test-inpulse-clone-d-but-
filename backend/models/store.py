@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : Store
+Modèle : Store (harmonisé DB)
 ------------------------------------------------------------
 Représente un point de vente (vitrine, restaurant, corner)
 pour le projet Inpulse-AI Clone / DéliceGo.
@@ -17,6 +17,8 @@ Exemples :
 ============================================================
 """
 
+from __future__ import annotations
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -25,60 +27,62 @@ from backend.db import Base
 
 
 class Store(Base):
+    """
+    Table : stores
+    --------------------
+    Représente un point de vente (vitrine, corner ou restaurant).
+    """
+
     __tablename__ = "stores"
     __table_args__ = (
         sa.UniqueConstraint("code", name="uq_store_code"),
-        sa.UniqueConstraint("name", name="uq_store_name"),  # ✅ Nom unique
+        sa.UniqueConstraint("name", name="uq_store_name"),
         sa.Index("ix_store_city", "city"),
-        {"extend_existing": True},
+        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
     )
 
     # ============================================================
     # 🧱 Colonnes principales
     # ============================================================
     id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
         comment="Identifiant unique du point de vente",
     )
 
     name: Mapped[str] = mapped_column(
-        sa.String(150),
+        sa.String(150, collation="utf8mb4_unicode_ci"),
         nullable=False,
-        unique=True,
-        index=True,
-        comment="Nom du point de vente (ex: DéliceGo Bergerac)",
+        comment="Nom du point de vente (ex : DéliceGo Bergerac)",
     )
 
     code: Mapped[str | None] = mapped_column(
-        sa.String(20),
+        sa.String(20, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        unique=True,
-        index=True,
-        comment="Code interne unique du store (ex: DG-BEG, DG-BDX)",
+        comment="Code interne unique du store (ex : DG-BEG, DG-BDX)",
     )
 
     city: Mapped[str | None] = mapped_column(
-        sa.String(100),
+        sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
         comment="Ville du point de vente",
     )
 
     address: Mapped[str | None] = mapped_column(
-        sa.String(255),
+        sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
         comment="Adresse complète du point de vente",
     )
 
     postal_code: Mapped[str | None] = mapped_column(
-        sa.String(20),
+        sa.String(20, collation="utf8mb4_unicode_ci"),
         nullable=True,
         comment="Code postal du point de vente",
     )
 
     country: Mapped[str] = mapped_column(
-        sa.String(100),
+        sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=False,
         server_default=text("'France'"),
         comment="Pays du point de vente (par défaut : France)",
@@ -96,8 +100,9 @@ class Store(Base):
         comment="Longitude géographique (coordonnée GPS)",
     )
 
+    # ✅ Harmonisation du booléen en TINYINT(1)
     is_active: Mapped[bool] = mapped_column(
-        sa.Boolean().with_variant(mysql.TINYINT(1), "mysql"),
+        mysql.TINYINT(1),
         nullable=False,
         server_default=text("1"),
         comment="Indique si le store est actif (1) ou inactif (0)",
@@ -182,6 +187,9 @@ class Store(Base):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
+    # ============================================================
+    # 🧾 Représentation lisible
+    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<Store(id={self.id}, name='{self.name}', city='{self.city}', "

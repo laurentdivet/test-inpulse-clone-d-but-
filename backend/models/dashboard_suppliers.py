@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
 ============================================================
 Service : Dashboard Suppliers
@@ -15,19 +16,23 @@ Utilisation CLI :
 ============================================================
 """
 
+from __future__ import annotations
+from typing import Any
 import traceback
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError, OperationalError
 from backend.db import SessionLocal
 from backend.services.logging_config import get_logger
 
-# Initialisation du logger
+# ============================================================
+# 🧩 Initialisation du logger
+# ============================================================
 log = get_logger("dashboard_suppliers")
 
-# ======================================================
+# ============================================================
 # 🔹 Vue globale fournisseurs
-# ======================================================
-def get_suppliers_global() -> list[dict]:
+# ============================================================
+def get_suppliers_global() -> list[dict[str, Any]]:
     """
     Retourne la vue consolidée `dashboard_suppliers_global`.
 
@@ -43,6 +48,7 @@ def get_suppliers_global() -> list[dict]:
     try:
         with SessionLocal() as session:
             rows = session.execute(query).mappings().all()
+
             if not rows:
                 log.warning("⚠️ Aucune donnée trouvée dans la vue `dashboard_suppliers_global`.")
                 return []
@@ -67,10 +73,10 @@ def get_suppliers_global() -> list[dict]:
         return []
 
 
-# ======================================================
+# ============================================================
 # 🔹 Top 5 Fournisseurs
-# ======================================================
-def get_suppliers_top5() -> list[dict]:
+# ============================================================
+def get_suppliers_top5() -> list[dict[str, Any]]:
     """
     Retourne les 5 meilleurs fournisseurs selon la vue `dashboard_suppliers_top5`.
 
@@ -85,6 +91,7 @@ def get_suppliers_top5() -> list[dict]:
     try:
         with SessionLocal() as session:
             rows = session.execute(query).mappings().all()
+
             if not rows:
                 log.warning("⚠️ Aucune donnée trouvée dans la vue `dashboard_suppliers_top5`.")
                 return []
@@ -109,9 +116,9 @@ def get_suppliers_top5() -> list[dict]:
         return []
 
 
-# ======================================================
+# ============================================================
 # 🔹 CLI Debug (exécution directe)
-# ======================================================
+# ============================================================
 if __name__ == "__main__":
     print("📊 [Dashboard Suppliers] Diagnostic en cours...\n")
 
@@ -125,20 +132,20 @@ if __name__ == "__main__":
                 margin = row.get("gross_margin_rate", "N/A")
                 print(f"  - {name:<30} → Marge : {margin}%")
         else:
-            print("🚫 Aucune donnée dans la vue globale.")
+            print("🚫 Aucune donnée trouvée dans la vue globale.")
 
-        # --- Top 5 ---
+        # --- Top 5 Fournisseurs ---
         print("\n🏆 Top 5 Fournisseurs :")
         top5_data = get_suppliers_top5()
         if top5_data:
             for i, row in enumerate(top5_data, start=1):
                 name = row.get("supplier_name", "Inconnu")
-                spent = row.get("total_spent", 0)
+                spent = row.get("total_spent", 0.0)
                 print(f"  {i}. {name:<30} → {spent:,.2f} € dépensés")
         else:
-            print("🚫 Aucune donnée dans le top 5.")
+            print("🚫 Aucune donnée trouvée dans le top 5.")
 
-    except Exception:
+    except Exception as e:
         print("❌ Erreur pendant le diagnostic CLI :")
         traceback.print_exc()
 

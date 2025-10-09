@@ -2,16 +2,10 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : PipelineRun
+Modèle : PipelineRun (harmonisé DB)
 ------------------------------------------------------------
-Historique des exécutions du pipeline de prévision et de
-synchronisation (ETL / ML).
-
-Permet d’auditer les traitements automatiques :
-nightly, hourly, manual, refresh_views, etc.
-
-Chaque run peut être relié à plusieurs enregistrements
-SalesForecast (prévisions agrégées générées par le modèle).
+Historique des exécutions du pipeline de prévision / ETL / ML.
+Aligné avec MySQL (VARCHAR + collation utf8mb4_unicode_ci).
 ============================================================
 """
 
@@ -19,21 +13,34 @@ from __future__ import annotations
 from datetime import datetime
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import func
+from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.db import Base  # ✅ Import absolu pour compatibilité Alembic
+from backend.db import Base
+
+PIPELINE_RUN_TYPES = ("nightly", "hourly", "manual", "refresh_views")
+PIPELINE_RUN_STATUS = ("RUNNING", "OK", "FAIL")
 
 
 class PipelineRun(Base):
     """
-    Représente une exécution complète du pipeline de traitement.
-    Sert à auditer les jobs automatiques et à tracer les runs ML.
+    Table : pipeline_runs
+    ---------------------
+    Journalise chaque exécution complète du pipeline (forecast, refresh, etc.)
+    avec horodatage, statut et durée pour audit et monitoring.
     """
+
     __tablename__ = "pipeline_runs"
+    __table_args__ = (
+        sa.CheckConstraint(f"run_type IN {PIPELINE_RUN_TYPES}", name="ck_pipeline_run_type"),
+        sa.CheckConstraint(f"status IN {PIPELINE_RUN_STATUS}", name="ck_pipeline_run_status"),
+        sa.Index("ix_pipeline_runs_run_type", "run_type"),
+        sa.Index("ix_pipeline_runs_status", "status"),
+        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
+    )
 
     # ============================================================
-    # 🧩 Colonnes principales
+    # 🧱 Colonnes principales
     # ============================================================
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
@@ -43,18 +50,17 @@ class PipelineRun(Base):
     )
 
     run_type: Mapped[str] = mapped_column(
-        sa.Enum("nightly", "hourly", "manual", "refresh_views", name="pipeline_run_type"),
+        sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=False,
-        index=True,
-        comment="Type d’exécution du pipeline (nightly / hourly / manual / refresh_views)",
+        server_default=text("'manual'"),
+        comment="Type d’exécution du pipeline (nightly, hourly, manual, refresh_views)",
     )
 
     status: Mapped[str] = mapped_column(
-        sa.Enum("RUNNING", "OK", "FAIL", name="pipeline_run_status"),
+        sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=False,
-        server_default="RUNNING",
-        index=True,
-        comment="Statut courant du pipeline (RUNNING / OK / FAIL)",
+        server_default=text("'RUNNING'"),
+        comment="Statut du pipeline (RUNNING, OK, FAIL)",
     )
 
     started_at: Mapped[datetime] = mapped_column(
@@ -67,7 +73,7 @@ class PipelineRun(Base):
     ended_at: Mapped[datetime | None] = mapped_column(
         sa.DateTime,
         nullable=True,
-        comment="Horodatage de fin du run (renseigné à la complétion)",
+        comment="Horodatage de fin du run (si terminé)",
     )
 
     duration_sec: Mapped[float | None] = mapped_column(
@@ -77,19 +83,19 @@ class PipelineRun(Base):
     )
 
     log_file: Mapped[str | None] = mapped_column(
-        sa.String(255),
+        sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Chemin du fichier log généré (ex: logs/run_15_manual_2025-10-06.log)",
+        comment="Chemin du fichier log généré (ex : logs/run_15_manual_2025-10-06.log)",
     )
 
     triggered_by: Mapped[str | None] = mapped_column(
-        sa.String(100),
+        sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
         comment="Utilisateur, tâche planifiée ou processus ayant déclenché le run",
     )
 
     message: Mapped[str | None] = mapped_column(
-        sa.Text,
+        sa.Text(collation="utf8mb4_unicode_ci"),
         nullable=True,
         comment="Message final ou résumé d’exécution (succès / erreur)",
     )
@@ -104,8 +110,7 @@ class PipelineRun(Base):
     updated_at: Mapped[datetime] = mapped_column(
         sa.DateTime,
         nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         comment="Horodatage de dernière mise à jour",
     )
 
@@ -130,18 +135,18 @@ class PipelineRun(Base):
         message: str | None = None,
     ) -> None:
         """
-        Marque la fin du run avec un statut et une durée optionnelle.
-        Appelée à la fin des scripts de pipeline (forecast, refresh_views, etc.).
+        Marque la fin du run avec un statut, une durée et un message optionnels.
+        (Utilisé à la fin de run_pipeline.py)
         """
         self.status = "OK" if success else "FAIL"
-        self.ended_at = func.current_timestamp()
+        self.ended_at = datetime.utcnow()
         if duration is not None:
             self.duration_sec = duration
         if message:
             self.message = message
 
     def as_dict(self) -> dict:
-        """Retourne une version sérialisable (API / dashboard / audit)."""
+        """Version sérialisable pour API / dashboard / audit."""
         return {
             "id": self.id,
             "run_type": self.run_type,
@@ -157,7 +162,7 @@ class PipelineRun(Base):
         }
 
     # ============================================================
-    # 🧾 Représentation lisible (console / logs)
+    # 🧾 Représentation lisible
     # ============================================================
     def __repr__(self) -> str:
         return (

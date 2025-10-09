@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : SalesForecast
+Modèle : SalesForecast (harmonisé DB)
 ------------------------------------------------------------
 Prévision agrégée générée automatiquement par le pipeline ML.
 Chaque enregistrement représente une prévision globale sur
@@ -29,8 +29,14 @@ from backend.models.pipeline_run import PipelineRun  # ✅ FK reconnue pour Alem
 
 
 class SalesForecast(Base):
-    __tablename__ = "sales_forecasts"
+    """
+    Table : sales_forecasts
+    -----------------------
+    Contient les prévisions agrégées (date + produit + store),
+    issues du pipeline ML.
+    """
 
+    __tablename__ = "sales_forecasts"
     __table_args__ = (
         sa.UniqueConstraint(
             "date", "menu_item_id", "store_id",
@@ -38,13 +44,12 @@ class SalesForecast(Base):
         ),
         sa.Index("ix_salesforecast_store_date", "store_id", "date"),
         sa.Index("ix_salesforecast_item_date", "menu_item_id", "date"),
-        {"extend_existing": True},
+        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
     )
 
     # ============================================================
     # 🧱 Colonnes principales
     # ============================================================
-
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
@@ -115,7 +120,7 @@ class SalesForecast(Base):
     )
 
     model_version: Mapped[str | None] = mapped_column(
-        sa.String(50),
+        sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=True,
         server_default=text("'xgb_v1'"),
         comment="Version du modèle ML utilisé (ex: xgb_v1, prophet_v2, etc.)",
@@ -139,7 +144,6 @@ class SalesForecast(Base):
     # ============================================================
     # 🔗 Relations ORM
     # ============================================================
-
     menu_item: Mapped["MenuItem"] = relationship(
         "MenuItem",
         back_populates="sales_forecasts",
@@ -164,7 +168,7 @@ class SalesForecast(Base):
 
     pipeline_run: Mapped["PipelineRun"] = relationship(
         "PipelineRun",
-        back_populates="sales_forecasts",  # ✅ côté PipelineRun
+        back_populates="sales_forecasts",
         lazy="joined",
         doc="Run du pipeline ayant généré cette prévision.",
     )
@@ -172,7 +176,6 @@ class SalesForecast(Base):
     # ============================================================
     # 🧮 Méthodes utilitaires
     # ============================================================
-
     def update_from_details(self) -> None:
         """Met à jour les champs agrégés à partir des ForecastDetail liés."""
         details = self.forecast_details or []

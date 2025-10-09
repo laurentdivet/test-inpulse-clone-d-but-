@@ -1,6 +1,8 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : RecipeIngredient
+Modèle : RecipeIngredient (harmonisé DB)
 ------------------------------------------------------------
 Table de liaison entre Recipe et Ingredient.
 Indique la quantité de chaque ingrédient utilisée dans une recette,
@@ -16,23 +18,33 @@ from backend.db import Base
 
 
 class RecipeIngredient(Base):
+    """
+    Table : recipe_ingredients
+    --------------------------
+    Lie une recette (Recipe) à un ingrédient (Ingredient)
+    avec sa quantité, unité et taux de perte.
+    """
+
     __tablename__ = "recipe_ingredients"
     __table_args__ = (
         sa.UniqueConstraint("recipe_id", "ingredient_id", name="uq_recipe_ingredient_unique"),
         sa.Index("ix_recipeingredient_recipe_id", "recipe_id"),
         sa.Index("ix_recipeingredient_ingredient_id", "ingredient_id"),
+        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
     )
 
-    # === Colonnes principales ===
+    # ============================================================
+    # 🧱 Colonnes principales
+    # ============================================================
     id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
         comment="Identifiant unique de la ligne ingrédient-recette",
     )
 
     recipe_id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("recipes.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
         index=True,
@@ -40,7 +52,7 @@ class RecipeIngredient(Base):
     )
 
     ingredient_id: Mapped[int] = mapped_column(
-        sa.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql"),
+        mysql.BIGINT(unsigned=True),
         sa.ForeignKey("ingredients.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
         index=True,
@@ -55,7 +67,7 @@ class RecipeIngredient(Base):
     )
 
     unit: Mapped[str] = mapped_column(
-        sa.String(50),
+        sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=False,
         server_default=text("'g'"),
         comment="Unité de mesure (ex : g, L, pièce)",
@@ -82,7 +94,9 @@ class RecipeIngredient(Base):
         comment="Date de dernière modification",
     )
 
-    # === Relations ORM ===
+    # ============================================================
+    # 🔗 Relations ORM
+    # ============================================================
     recipe: Mapped["Recipe"] = relationship(
         "Recipe",
         back_populates="recipe_ingredients",
@@ -97,7 +111,9 @@ class RecipeIngredient(Base):
         doc="Ingrédient utilisé dans la recette.",
     )
 
-    # === Méthodes utilitaires ===
+    # ============================================================
+    # ⚙️ Méthodes utilitaires
+    # ============================================================
     def total_cost(self) -> float:
         """
         Calcule le coût total de cet ingrédient dans la recette :
@@ -133,6 +149,9 @@ class RecipeIngredient(Base):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
+    # ============================================================
+    # 🧾 Représentation lisible
+    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<RecipeIngredient(id={self.id}, recipe_id={self.recipe_id}, "
