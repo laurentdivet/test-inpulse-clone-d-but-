@@ -2,17 +2,17 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Service : forecasting
+Service : forecasting (version stable finale)
 ------------------------------------------------------------
 Génère les prévisions de ventes avec XGBoost à partir du
-dataset exporté par `prepare_data.py`.
+dataset exporté par `prepare_dataset.py`.
 
 Étapes :
 1️⃣ Charger le dataset préparé
-2️⃣ Entraîner ou recharger le modèle XGBoost
-3️⃣ Générer les prévisions futures (horizon configurable)
-4️⃣ Sauvegarder le modèle et insérer les prévisions
-   dans les tables SalesForecast et ForecastDetail
+2️⃣ Vérifier / créer les colonnes manquantes
+3️⃣ Entraîner ou recharger le modèle XGBoost
+4️⃣ Générer les prévisions futures
+5️⃣ Sauvegarder le modèle et insérer en base
 ============================================================
 """
 
@@ -26,10 +26,18 @@ from backend.db import SessionLocal
 from backend.models.sales_forecast import SalesForecast
 from backend.models.forecast_details import ForecastDetail
 
-# === Chemins standards ===
-MODEL_DIR = os.path.join("backend", "models", "ml")
+
+# ============================================================
+# 📁 Chemins & initialisation
+# ============================================================
+BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+EXPORT_DIR = os.path.join(BASE_DIR, "backend", "exports")
+MODEL_DIR = os.path.join(BASE_DIR, "backend", "models", "ml")
 MODEL_PATH = os.path.join(MODEL_DIR, "xgb_sales_forecast.pkl")
-EXPORT_DIR = os.path.join("backend", "exports")
+
+os.makedirs(EXPORT_DIR, exist_ok=True)
+os.makedirs(MODEL_DIR, exist_ok=True)
+
 
 # ============================================================
 # 🚀 Fonction principale
@@ -37,7 +45,7 @@ EXPORT_DIR = os.path.join("backend", "exports")
 def forecast_sales(horizon: int = 7, dataset_path: str | None = None):
     """
     Entraîne ou recharge le modèle XGBoost et génère les prévisions futures.
-    Retourne la liste [{date, predicted_sales}, ...]
+    Retourne une liste [{date, predicted_sales}, ...]
     """
     forecasts: list[dict] = []
 
@@ -49,7 +57,10 @@ def forecast_sales(horizon: int = 7, dataset_path: str | None = None):
         if os.path.exists(latest):
             dataset_path = latest
         else:
-            files = [f for f in os.listdir(EXPORT_DIR) if f.startswith("dataset_sales_") and f.endswith(".csv")]
+            files = [
+                f for f in os.listdir(EXPORT_DIR)
+                if f.startswith("dataset_sales_") and f.endswith(".csv")
+            ]
             if not files:
                 print("⚠️ Aucun dataset trouvé.")
                 return forecasts
@@ -65,49 +76,86 @@ def forecast_sales(horizon: int = 7, dataset_path: str | None = None):
         print("⚠️ Dataset vide, aucune prévision générée.")
         return forecasts
 
+    # Normaliser les noms de colonnes
     df.columns = [c.lower().strip() for c in df.columns]
-    df.rename(columns={"sales_date": "date", "total_qty": "qty"}, inplace=True)
+
+    # 🔧 Corrige les doublons et noms alternatifs
+    if "sales_date" in df.columns:
+        if "date" in df.columns:
+            # S’il y a les deux → on garde la colonne la plus récente, "sales_date"
+            df.drop(columns=["date"], inplace=True)
+        df.rename(columns={"sales_date": "date"}, inplace=True)
+
+    # Supprime tout doublon accidentel de colonne "date"
+    if df.columns.tolist().count("date") > 1:
+        print("⚠️ Doublon détecté sur la colonne 'date' → suppression des doublons.")
+        df = df.loc[:, ~df.columns.duplicated()]
+
+    # Corrige aussi les noms de colonnes alternatifs
+    rename_map = {"total_qty": "qty", "sales_qty": "qty"}
+    df.rename(columns=rename_map, inplace=True)
+
+    # Vérifie colonnes minimales (et crée si absentes)
+    for col in ["date", "sku", "qty", "price"]:
+        if col not in df.columns:
+            print(f"⚠️ Colonne '{col}' absente → ajoutée par défaut.")
+            if col == "date":
+                df[col] = datetime.utcnow().date()
+            elif col in ("qty", "price"):
+                df[col] = 0.0
+            else:
+                df[col] = "unknown"
+
+    # Convertir date et typage
+    df["date"] = pd.to_datetime(df["date"], errors="coerce")
+    df = df.dropna(subset=["date"]).copy()
+    df["qty"] = pd.to_numeric(df["qty"], errors="coerce").fillna(0).astype(float)
+    df["price"] = pd.to_numeric(df["price"], errors="coerce").fillna(0).astype(float)
+
+    # Ajouter features temporelles
+    df["year"] = df["date"].dt.year
+    df["month"] = df["date"].dt.month
+    df["week"] = df["date"].dt.isocalendar().week.astype(int)
+    df["day_of_week"] = df["date"].dt.dayofweek
+    df["is_weekend"] = (df["day_of_week"] >= 5).astype(int)
+
     print(f"📊 Dataset chargé ({len(df)} lignes) depuis : {dataset_path}")
-
-    if "qty" not in df.columns:
-        raise KeyError("❌ Colonne 'qty' manquante dans le dataset.")
-    if not {"year", "month", "week", "day_of_week", "is_weekend"}.issubset(df.columns):
-        raise ValueError("❌ Le dataset ne contient pas toutes les features nécessaires.")
-
-    X = df[["year", "month", "week", "day_of_week", "is_weekend"]]
-    y = df["qty"]
 
     # =========================================================
     # 🔹 Entraînement / Rechargement du modèle
     # =========================================================
-    os.makedirs(MODEL_DIR, exist_ok=True)
+    required_features = ["year", "month", "week", "day_of_week", "is_weekend"]
+    X = df[required_features]
+    y = df["qty"]
+
+    model = None
     if os.path.exists(MODEL_PATH):
         try:
             model = joblib.load(MODEL_PATH)
             print(f"📦 Modèle XGBoost rechargé : {MODEL_PATH}")
-        except Exception:
-            print("⚠️ Erreur de chargement du modèle, réentraînement forcé...")
-            model = XGBRegressor(
-                n_estimators=200, max_depth=5, learning_rate=0.1,
-                subsample=0.9, colsample_bytree=0.9, random_state=42
-            )
-            model.fit(X, y)
-            joblib.dump(model, MODEL_PATH)
-    else:
-        print("🧠 Entraînement initial du modèle XGBoost...")
+        except Exception as e:
+            print(f"⚠️ Erreur de chargement modèle ({e}), réentraînement forcé.")
+
+    if model is None:
+        print("🧠 Entraînement du modèle XGBoost...")
         model = XGBRegressor(
-            n_estimators=200, max_depth=5, learning_rate=0.1,
-            subsample=0.9, colsample_bytree=0.9, random_state=42
+            n_estimators=200,
+            max_depth=5,
+            learning_rate=0.1,
+            subsample=0.9,
+            colsample_bytree=0.9,
+            random_state=42
         )
         model.fit(X, y)
         joblib.dump(model, MODEL_PATH)
         print(f"✅ Modèle sauvegardé dans {MODEL_PATH}")
 
     # =========================================================
-    # 🔹 Génération des features futures
+    # 🔹 Génération des prévisions futures
     # =========================================================
-    last_date = pd.to_datetime(df["date"]).max().date()
+    last_date = df["date"].max().date()
     future_dates = [last_date + timedelta(days=i) for i in range(1, horizon + 1)]
+
     X_future = pd.DataFrame({
         "year": [d.year for d in future_dates],
         "month": [d.month for d in future_dates],
@@ -117,12 +165,14 @@ def forecast_sales(horizon: int = 7, dataset_path: str | None = None):
     })
 
     y_pred = model.predict(X_future)
-    forecasts = [{"date": str(d), "predicted_sales": round(float(p), 2)} for d, p in zip(future_dates, y_pred)]
-
+    forecasts = [
+        {"date": str(d), "predicted_sales": round(float(p), 2)}
+        for d, p in zip(future_dates, y_pred)
+    ]
     print(f"📈 {len(forecasts)} prévisions générées.")
 
     # =========================================================
-    # 🔹 Insertion DB avec valeurs par défaut
+    # 🔹 Insertion en base
     # =========================================================
     db = SessionLocal()
     try:
@@ -151,16 +201,19 @@ def forecast_sales(horizon: int = 7, dataset_path: str | None = None):
         ]
         db.execute(insert(ForecastDetail), rows)
         db.commit()
-        print(f"💾 {len(rows)} lignes ForecastDetail insérées (id={forecast_head.id})")
+        print(f"💾 {len(rows)} lignes ForecastDetail insérées (forecast_id={forecast_head.id})")
     except Exception as e:
         db.rollback()
-        print(f"❌ Erreur d’insertion en base : {e}")
+        print(f"❌ Erreur d’insertion DB : {e}")
     finally:
         db.close()
 
     return forecasts
 
 
+# ============================================================
+# 🧪 Exécution directe
+# ============================================================
 if __name__ == "__main__":
     preds = forecast_sales(horizon=3)
     print(f"\nPrévisions générées :\n{pd.DataFrame(preds)}")

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : PipelineRun (harmonisé Inpulse-AI Clone)
+Modèle : PipelineRun (Inpulse-AI Clone)
 ------------------------------------------------------------
 Journalise chaque exécution complète du pipeline :
  - nightly (cron planifié)
@@ -20,7 +20,7 @@ Utilisé par :
 """
 
 from __future__ import annotations
-from datetime import datetime
+from datetime import datetime, timezone
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
@@ -35,7 +35,7 @@ PIPELINE_RUN_TYPES = ("nightly", "hourly", "manual", "refresh_views")
 PIPELINE_RUN_STATUS = ("running", "success", "failed")
 
 # ============================================================
-# 🧱 Modèle ORM
+# 🧱 Modèle ORM principal
 # ============================================================
 class PipelineRun(Base):
     __tablename__ = "pipeline_runs"
@@ -124,7 +124,7 @@ class PipelineRun(Base):
     )
 
     # --------------------------------------------------------
-    # 🤖 Sorties du pipeline (fichiers générés)
+    # 🤖 Sorties du pipeline (artefacts générés)
     # --------------------------------------------------------
     dataset_path: Mapped[str | None] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
@@ -187,7 +187,7 @@ class PipelineRun(Base):
     def mark_finished(self, success: bool = True, duration: float | None = None, message: str | None = None) -> None:
         """Marque la fin du run avec un statut et message optionnels."""
         self.status = "success" if success else "failed"
-        self.ended_at = datetime.utcnow()
+        self.ended_at = datetime.now(timezone.utc)
         if duration is not None:
             self.duration_seconds = duration
         if message:

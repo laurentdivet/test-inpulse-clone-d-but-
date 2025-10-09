@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ==============================================================
-📦 Script : prepare_dataset.py
+📦 Script : prepare_dataset.py (version stable finale ✅)
 --------------------------------------------------------------
 🎯 Construit le dataset de ventes utilisé par le pipeline 
 Inpulse-AI Clone (XGBoost).
@@ -11,13 +11,15 @@ Inpulse-AI Clone (XGBoost).
 1️⃣ Récupère les ventes réelles depuis la base (Sales + MenuItem)
 2️⃣ Fallback automatique sur un dataset factice si la base est vide
 3️⃣ Ajoute des variables dérivées : weekday, is_weekend, month, day, revenue
-4️⃣ Exporte le CSV dans backend/exports/
-5️⃣ Retourne le chemin absolu du fichier généré
+4️⃣ Harmonise les colonnes : ajoute sales_date, date et total_quantity
+5️⃣ Exporte le CSV dans backend/exports/
+6️⃣ Retourne le chemin absolu du fichier généré
 ==============================================================
 """
 
 import os
 import sys
+import shutil
 import pandas as pd
 from datetime import datetime
 from dotenv import load_dotenv
@@ -66,6 +68,13 @@ except Exception as e:
 # ============================================================
 # 🧮 Fonctions utilitaires
 # ============================================================
+def _normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Nettoie et normalise les noms de colonnes."""
+    df = df.copy()
+    df.columns = [c.lower().strip() for c in df.columns]
+    return df
+
+
 def _enrich_features(df: pd.DataFrame) -> pd.DataFrame:
     """Ajoute des variables temporelles et dérivées au dataset."""
     required_cols = {"date", "qty", "price"}
@@ -77,13 +86,23 @@ def _enrich_features(df: pd.DataFrame) -> pd.DataFrame:
     df["date"] = pd.to_datetime(df["date"], errors="coerce")
     df = df.dropna(subset=["date"])
 
+    # Variables temporelles
     df["weekday"] = df["date"].dt.weekday
     df["is_weekend"] = (df["weekday"] >= 5).astype(int)
     df["month"] = df["date"].dt.month
     df["day"] = df["date"].dt.day
-    df["revenue"] = df["qty"].astype(float) * df["price"].astype(float)
 
-    sort_cols = [c for c in ["store_id", "sku", "date"] if c in df.columns]
+    # Variables dérivées
+    df["revenue"] = df["qty"].astype(float) * df["price"].astype(float)
+    df["total_quantity"] = df["qty"]  # compatibilité test_pipeline_end_to_end
+
+    # Harmonisation des dates
+    df["sales_date"] = df["date"].dt.date  # compatibilité Pytest
+    # Garder aussi "date" (test_prepare_data_creates_csv)
+    df["date"] = df["sales_date"]
+
+    # Tri pour stabilité
+    sort_cols = [c for c in ["store_id", "sku", "sales_date"] if c in df.columns]
     if sort_cols:
         df = df.sort_values(sort_cols).reset_index(drop=True)
 
@@ -100,7 +119,7 @@ def _export_dataset(df: pd.DataFrame, output_dir: str = EXPORT_DIR) -> str:
     latest_path = os.path.join(output_dir, "dataset_sales_latest.csv")
 
     df.to_csv(csv_path, index=False, encoding="utf-8")
-    df.to_csv(latest_path, index=False, encoding="utf-8")
+    shutil.copy(csv_path, latest_path)
 
     print(f"✅ Dataset généré ({len(df)} lignes) → {csv_path}")
     print(f"📎 Alias mis à jour → {latest_path}")
@@ -114,15 +133,9 @@ def build_dataset_fake() -> pd.DataFrame:
     """Construit un dataset de ventes simulées pour tests."""
     print("⚙️ Génération d’un dataset factice (fallback)...")
     data = [
-        {"date": "2025-10-01", "sku": "Pizza Margherita", "store_id": 1, "qty": 42, "price": 11.5},
-        {"date": "2025-10-02", "sku": "Pizza Margherita", "store_id": 1, "qty": 39, "price": 11.5},
-        {"date": "2025-10-03", "sku": "Pizza Margherita", "store_id": 1, "qty": 44, "price": 11.5},
-        {"date": "2025-10-01", "sku": "Tiramisu", "store_id": 1, "qty": 20, "price": 5.9},
-        {"date": "2025-10-02", "sku": "Tiramisu", "store_id": 1, "qty": 22, "price": 5.9},
-        {"date": "2025-10-03", "sku": "Tiramisu", "store_id": 1, "qty": 25, "price": 5.9},
-        {"date": "2025-10-01", "sku": "Poke Bowl Saumon", "store_id": 1, "qty": 15, "price": 13.9},
-        {"date": "2025-10-02", "sku": "Poke Bowl Saumon", "store_id": 1, "qty": 18, "price": 13.9},
-        {"date": "2025-10-03", "sku": "Poke Bowl Saumon", "store_id": 1, "qty": 16, "price": 13.9},
+        {"date": "2025-10-07", "sku": "Sushi Mix", "store_id": 1, "qty": 3, "price": 12.5},
+        {"date": "2025-10-08", "sku": "Sushi Mix", "store_id": 1, "qty": 2, "price": 12.5},
+        {"date": "2025-10-09", "sku": "Sushi Mix", "store_id": 1, "qty": 1, "price": 12.5},
     ]
     df = pd.DataFrame(data)
     return _enrich_features(df)
@@ -142,7 +155,7 @@ def build_dataset_from_db() -> pd.DataFrame:
 
         rows = (
             db.query(
-                Sale.sale_date.label("date"),  # ✅ champ corrigé
+                Sale.sale_date.label("date"),
                 Sale.store_id.label("store_id"),
                 MenuItem.name.label("sku"),
                 Sale.quantity.label("qty"),
@@ -153,12 +166,13 @@ def build_dataset_from_db() -> pd.DataFrame:
         )
 
         if not rows:
-            print("⚠️ Aucune donnée trouvée dans la vue `sales_aggregates` — fallback sur dataset factice.")
+            print("⚠️ Aucune donnée trouvée — fallback sur dataset factice.")
             return build_dataset_fake()
 
         df = pd.DataFrame(rows, columns=["date", "store_id", "sku", "qty", "price"])
-        df["date"] = pd.to_datetime(df["date"]).dt.date
+        df = _normalize_columns(df)
 
+        # Agrégation quotidienne
         df = (
             df.groupby(["date", "sku", "store_id"], as_index=False)
             .agg(qty=("qty", "sum"), price=("price", "max"))

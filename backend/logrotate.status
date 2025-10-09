@@ -1,4 +1,4 @@
 logrotate state -- version 2
 "/Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/inpulse-ai-clone/backend/logs/pipeline_*.log" 2025-10-4-9:0:0
-"/Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/inpulse-ai-clone/backend/logs/pipeline_hourly.log" 2025-10-6-9:23:30
-"/Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/inpulse-ai-clone/backend/logs/pipeline_nightly.log" 2025-10-6-9:23:30
+"/Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/inpulse-ai-clone/backend/logs/pipeline_hourly.log" 2025-10-9-12:56:16
+"/Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/inpulse-ai-clone/backend/logs/pipeline_nightly.log" 2025-10-9-12:56:16
