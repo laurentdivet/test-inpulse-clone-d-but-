@@ -17,6 +17,7 @@ Utilisé par :
     - Clients top 5
     - Prévisions (overview / by item)
     - Historique des pipelines
+    - Vue sales_aggregates (agrégats de ventes)
 ==============================================================
 """
 
@@ -102,7 +103,7 @@ def load_sql_view(filepath: str) -> str:
         with open(filepath, "r", encoding="utf-8") as f:
             content = f.read().strip()
 
-        # Supprimer les commentaires SQL simples
+        # Supprimer les commentaires SQL
         content = re.sub(r"--.*", "", content)
         content = re.sub(r"/\*.*?\*/", "", content, flags=re.DOTALL)
         content = re.sub(r"\s+", " ", content).strip()
@@ -119,19 +120,49 @@ def load_sql_view(filepath: str) -> str:
         return ""
 
 # ============================================================
+# 🧱 Vue fondamentale : sales_aggregates
+# ============================================================
+SALES_AGGREGATES_VIEW = """
+CREATE OR REPLACE ALGORITHM=UNDEFINED
+DEFINER=CURRENT_USER
+SQL SECURITY INVOKER
+VIEW sales_aggregates AS
+SELECT
+    s.sale_date         AS sale_date,
+    s.store_id,
+    s.menu_item_id,
+    m.name              AS menu_item_name,
+    SUM(s.quantity)     AS total_qty,
+    SUM(s.revenue)      AS total_revenue,
+    AVG(s.gross_margin) AS avg_margin
+FROM sales s
+LEFT JOIN menu_items m ON m.id = s.menu_item_id
+GROUP BY s.sale_date, s.store_id, s.menu_item_id, m.name;
+"""
+
+# ============================================================
 # 🚀 Rafraîchissement des vues SQL
 # ============================================================
 def refresh_views() -> None:
     """Supprime et recrée toutes les vues SQL du dashboard."""
     print("\n🚀 Rafraîchissement des vues SQL du dashboard...\n")
-
-    success, total = 0, len(VIEW_FILES)
+    success, total = 0, len(VIEW_FILES) + 1  # +1 pour sales_aggregates
 
     if not os.path.isdir(VIEWS_DIR):
-        print(f"❌ Dossier des vues introuvable : {VIEWS_DIR}")
-        sys.exit(1)
+        print(f"⚠️ Dossier des vues introuvable : {VIEWS_DIR}")
+        os.makedirs(VIEWS_DIR, exist_ok=True)
 
     with engine.begin() as conn:
+        # Étape 1 — Vue sales_aggregates
+        try:
+            conn.execute(text("DROP VIEW IF EXISTS `sales_aggregates`;"))
+            conn.execute(text(SALES_AGGREGATES_VIEW))
+            print("✅ Vue recréée : sales_aggregates")
+            success += 1
+        except Exception as e:
+            print(f"❌ Erreur sur sales_aggregates : {e}")
+
+        # Étape 2 — Les autres vues du dossier SQL
         for filename in VIEW_FILES:
             filepath = os.path.join(VIEWS_DIR, filename)
             sql_content = load_sql_view(filepath)
@@ -140,17 +171,15 @@ def refresh_views() -> None:
                 print(f"⏭️ Vue ignorée (vide ou absente) : {filename}")
                 continue
 
-            # Extraction du nom de la vue
+            # Extraire le nom de la vue
             match = re.search(r"VIEW\s+([a-zA-Z0-9_]+)", sql_content, re.IGNORECASE)
             view_name = match.group(1) if match else filename.replace(".sql", "")
 
             try:
-                # Suppression + création
                 conn.execute(text(f"DROP VIEW IF EXISTS `{view_name}`;"))
                 conn.execute(text(sql_content))
                 print(f"✅ Vue recréée : {view_name}")
                 success += 1
-
             except (OperationalError, SQLAlchemyError) as e:
                 print(f"❌ Erreur SQL ({view_name}) : {e}")
                 traceback.print_exc(limit=1)

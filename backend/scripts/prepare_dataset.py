@@ -62,6 +62,7 @@ except Exception as e:
     print(f"⚠️ Base de données non accessible, fallback sur données fictives ({e})")
     _DB_IMPORT_OK = False
 
+
 # ============================================================
 # 🧮 Fonctions utilitaires
 # ============================================================
@@ -105,6 +106,7 @@ def _export_dataset(df: pd.DataFrame, output_dir: str = EXPORT_DIR) -> str:
     print(f"📎 Alias mis à jour → {latest_path}")
     return os.path.abspath(csv_path)
 
+
 # ============================================================
 # 1️⃣ Dataset factice (fallback)
 # ============================================================
@@ -112,18 +114,19 @@ def build_dataset_fake() -> pd.DataFrame:
     """Construit un dataset de ventes simulées pour tests."""
     print("⚙️ Génération d’un dataset factice (fallback)...")
     data = [
-        {"date": "2025-10-01", "sku": "Pizza Margherita", "store_id": "A1", "qty": 42, "price": 11.5},
-        {"date": "2025-10-02", "sku": "Pizza Margherita", "store_id": "A1", "qty": 39, "price": 11.5},
-        {"date": "2025-10-03", "sku": "Pizza Margherita", "store_id": "A1", "qty": 44, "price": 11.5},
-        {"date": "2025-10-01", "sku": "Tiramisu", "store_id": "A1", "qty": 20, "price": 5.9},
-        {"date": "2025-10-02", "sku": "Tiramisu", "store_id": "A1", "qty": 22, "price": 5.9},
-        {"date": "2025-10-03", "sku": "Tiramisu", "store_id": "A1", "qty": 25, "price": 5.9},
-        {"date": "2025-10-01", "sku": "Poke Bowl Saumon", "store_id": "A1", "qty": 15, "price": 13.9},
-        {"date": "2025-10-02", "sku": "Poke Bowl Saumon", "store_id": "A1", "qty": 18, "price": 13.9},
-        {"date": "2025-10-03", "sku": "Poke Bowl Saumon", "store_id": "A1", "qty": 16, "price": 13.9},
+        {"date": "2025-10-01", "sku": "Pizza Margherita", "store_id": 1, "qty": 42, "price": 11.5},
+        {"date": "2025-10-02", "sku": "Pizza Margherita", "store_id": 1, "qty": 39, "price": 11.5},
+        {"date": "2025-10-03", "sku": "Pizza Margherita", "store_id": 1, "qty": 44, "price": 11.5},
+        {"date": "2025-10-01", "sku": "Tiramisu", "store_id": 1, "qty": 20, "price": 5.9},
+        {"date": "2025-10-02", "sku": "Tiramisu", "store_id": 1, "qty": 22, "price": 5.9},
+        {"date": "2025-10-03", "sku": "Tiramisu", "store_id": 1, "qty": 25, "price": 5.9},
+        {"date": "2025-10-01", "sku": "Poke Bowl Saumon", "store_id": 1, "qty": 15, "price": 13.9},
+        {"date": "2025-10-02", "sku": "Poke Bowl Saumon", "store_id": 1, "qty": 18, "price": 13.9},
+        {"date": "2025-10-03", "sku": "Poke Bowl Saumon", "store_id": 1, "qty": 16, "price": 13.9},
     ]
     df = pd.DataFrame(data)
     return _enrich_features(df)
+
 
 # ============================================================
 # 2️⃣ Dataset réel (MySQL)
@@ -136,9 +139,10 @@ def build_dataset_from_db() -> pd.DataFrame:
     db = SessionLocal()
     try:
         print("📦 Lecture des ventes réelles depuis la base...")
+
         rows = (
             db.query(
-                Sale.sale_date.label("date"),
+                Sale.sale_date.label("date"),  # ✅ champ corrigé
                 Sale.store_id.label("store_id"),
                 MenuItem.name.label("sku"),
                 Sale.quantity.label("qty"),
@@ -149,13 +153,12 @@ def build_dataset_from_db() -> pd.DataFrame:
         )
 
         if not rows:
-            print("⚠️ Aucune vente trouvée — fallback sur dataset factice.")
+            print("⚠️ Aucune donnée trouvée dans la vue `sales_aggregates` — fallback sur dataset factice.")
             return build_dataset_fake()
 
         df = pd.DataFrame(rows, columns=["date", "store_id", "sku", "qty", "price"])
         df["date"] = pd.to_datetime(df["date"]).dt.date
 
-        # Agrégation par jour + produit + magasin
         df = (
             df.groupby(["date", "sku", "store_id"], as_index=False)
             .agg(qty=("qty", "sum"), price=("price", "max"))
@@ -169,6 +172,7 @@ def build_dataset_from_db() -> pd.DataFrame:
         return build_dataset_fake()
     finally:
         db.close()
+
 
 # ============================================================
 # 3️⃣ Main (choix source + export)
@@ -191,6 +195,7 @@ def main(output_dir: str = EXPORT_DIR) -> str:
     except Exception as e:
         print(f"💥 Erreur durant la génération du dataset : {e}")
         raise
+
 
 # ============================================================
 # 4️⃣ Entrée CLI

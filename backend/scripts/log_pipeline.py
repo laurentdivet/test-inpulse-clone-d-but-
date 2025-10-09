@@ -2,22 +2,23 @@
 # -*- coding: utf-8 -*-
 """
 ==============================================================
-📜 Script : log_pipeline.py
+📜 Script / Service : log_pipeline.py
 --------------------------------------------------------------
-Journalise les exécutions du pipeline Inpulse-AI Clone
+Journalise et gère les exécutions du pipeline Inpulse-AI Clone
 dans la table `pipeline_runs`.
 
-Champs principaux :
-- run_type (nightly | hourly | manual | refresh_views)
-- status (OK | FAIL | RUNNING)
-- started_at / ended_at
-- duration_seconds
-- log_file (chemin complet)
-- triggered_by (system | cron | ci | manual)
+Fournit 4 fonctions principales :
+  - start_run(db, run_type, triggered_by)
+  - log_run(db, run_id, message)
+  - end_run(db, run_id, success, duration, message)
+  - attach_logfile(db, run_id, filepath)
 
-💡 Utilisation CLI :
+💡 Utilisable :
+  - directement par `run_pipeline.py`
+  - ou en ligne de commande :
+
     PYTHONPATH=. python3 backend/scripts/log_pipeline.py \
-        nightly OK 2025-10-07T00:00:00 2025-10-07T00:01:12 backend/exports/logs/pipeline_nightly.log
+      nightly OK 2025-10-09T00:00:00 2025-10-09T00:01:12 backend/exports/logs/pipeline_nightly.log
 ==============================================================
 """
 
@@ -29,7 +30,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError, OperationalError
 
 # ============================================================
-# 🧩 Bloc d’en-tête standard
+# 🧩 En-tête standard — chemins & .env
 # ============================================================
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 BACKEND_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
@@ -40,9 +41,6 @@ if BACKEND_DIR not in sys.path:
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-# ============================================================
-# ⚙️ Chargement du fichier .env
-# ============================================================
 dotenv_backend = os.path.join(BACKEND_DIR, ".env")
 dotenv_root = os.path.join(PROJECT_ROOT, ".env")
 
@@ -59,58 +57,135 @@ try:
     from backend.models.pipeline_run import PipelineRun
 except ModuleNotFoundError as e:
     print(f"❌ Erreur d'import backend : {e}")
-    print("💡 Vérifie ton PYTHONPATH ou l'installation du module backend.")
+    print("💡 Vérifie ton PYTHONPATH et l’existence du module backend.")
     sys.exit(1)
 
 # ============================================================
-# 🧾 Fonction principale
+# 🧠 FONCTIONS PRINCIPALES — API INTERNE
 # ============================================================
+
+def start_run(db: Session, run_type: str, triggered_by: str) -> PipelineRun:
+    """Crée un nouveau pipeline_run en base."""
+    try:
+        run = PipelineRun(
+            run_type=run_type.lower(),
+            triggered_by=triggered_by,
+            status="running",
+            started_at=datetime.utcnow(),
+            log_messages="",
+        )
+        db.add(run)
+        db.commit()
+        db.refresh(run)
+        print(f"🆕 Nouveau pipeline_run créé (ID={run.id}, type={run_type})")
+        return run
+    except SQLAlchemyError as e:
+        db.rollback()
+        print(f"💥 Erreur lors de la création du pipeline_run : {e}")
+        raise
+
+
+def log_run(db: Session, run_id: int, message: str) -> None:
+    """Ajoute un message dans le champ log_messages."""
+    try:
+        run = db.get(PipelineRun, run_id)
+        if not run:
+            print(f"⚠️ PipelineRun {run_id} introuvable pour log.")
+            return
+
+        timestamp = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        line = f"[{timestamp}] {message}"
+        print(line)
+
+        existing = (run.log_messages or "").strip()
+        run.log_messages = (existing + "\n" + line).strip()
+        db.commit()
+    except SQLAlchemyError as e:
+        db.rollback()
+        print(f"💥 Erreur lors du log pipeline_run {run_id} : {e}")
+        raise
+
+
+def end_run(
+    db: Session,
+    run_id: int,
+    success: bool,
+    duration: float | None = None,
+    message: str | None = None,
+) -> None:
+    """Clôture le run : statut, durée, et message final."""
+    try:
+        run = db.get(PipelineRun, run_id)
+        if not run:
+            print(f"⚠️ PipelineRun {run_id} introuvable pour end_run.")
+            return
+
+        run.status = "success" if success else "failed"
+        run.ended_at = datetime.utcnow()
+        if duration:
+            run.duration_seconds = duration
+        if message:
+            timestamp = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+            line = f"[{timestamp}] {message}"
+            existing = (run.log_messages or "").strip()
+            run.log_messages = (existing + "\n" + line).strip()
+
+        db.commit()
+        print(f"🏁 PipelineRun {run_id} terminé — statut={run.status}")
+    except SQLAlchemyError as e:
+        db.rollback()
+        print(f"💥 Erreur de fin de run pour PipelineRun {run_id} : {e}")
+        raise
+
+
+def attach_logfile(db: Session, run_id: int, filepath: str) -> None:
+    """Attache un fichier (audit, export, log) au pipeline_run."""
+    try:
+        run = db.get(PipelineRun, run_id)
+        if not run:
+            print(f"⚠️ PipelineRun {run_id} introuvable pour attach_logfile.")
+            return
+
+        if not os.path.exists(filepath):
+            print(f"⚠️ Fichier introuvable : {filepath}")
+            return
+
+        relpath = os.path.relpath(filepath, start="backend")
+        existing = (run.attachments or "").strip()
+        run.attachments = (existing + "\n" + relpath).strip()
+        db.commit()
+        print(f"📎 Fichier attaché à PipelineRun {run_id} : {relpath}")
+    except SQLAlchemyError as e:
+        db.rollback()
+        print(f"💥 Erreur lors de l’attachement du fichier : {e}")
+        raise
+
+# ============================================================
+# 🧾 FONCTION CLI — Rétrocompatibilité
+# ============================================================
+
 def log_pipeline(run_type: str, status: str, started_at: str, finished_at: str, log_file: str) -> None:
     """
-    Insère un enregistrement dans la table `pipeline_runs`.
-
-    Args:
-        run_type: Type d’exécution (nightly/hourly/manual/refresh_views)
-        status: Statut final (OK/FAIL/RUNNING)
-        started_at: Horodatage ISO8601 de début
-        finished_at: Horodatage ISO8601 de fin
-        log_file: Chemin vers le fichier de log généré
+    Fonction CLI indépendante.
+    Insère un enregistrement complet dans pipeline_runs.
     """
     db: Session = SessionLocal()
     try:
-        # --- Conversion ISO8601 ---
-        try:
-            start_dt = datetime.fromisoformat(started_at)
-            end_dt = datetime.fromisoformat(finished_at)
-        except ValueError as ve:
-            print(f"❌ Format de date invalide : {ve}")
-            sys.exit(1)
-
+        start_dt = datetime.fromisoformat(started_at)
+        end_dt = datetime.fromisoformat(finished_at)
         duration = round((end_dt - start_dt).total_seconds(), 2)
+        triggered_by = os.getenv("RUN_CONTEXT", "manual").lower()
 
-        # --- Vérifie le fichier log ---
-        log_path = os.path.abspath(log_file)
-        if not os.path.exists(log_path):
-            print(f"⚠️ Fichier de log introuvable : {log_path}")
-
-        # --- Détermine le contexte ---
-        env_ctx = os.getenv("RUN_CONTEXT", "").upper()
-        if "CI" in env_ctx:
-            triggered_by = "ci"
-        elif "CRON" in env_ctx:
-            triggered_by = "cron"
-        elif "SYSTEM" in env_ctx:
-            triggered_by = "system"
+        normalized_status = status.lower().strip()
+        if normalized_status in ("ok", "success"):
+            normalized_status = "success"
+        elif normalized_status in ("fail", "failed", "error"):
+            normalized_status = "failed"
+        elif normalized_status == "running":
+            normalized_status = "running"
         else:
-            triggered_by = "manual"
+            normalized_status = "unknown"
 
-        # --- Normalisation du statut ---
-        normalized_status = status.upper().strip()
-        if normalized_status not in ("OK", "FAIL", "RUNNING"):
-            print(f"⚠️ Statut inconnu '{status}', utilisation de 'UNKNOWN'")
-            normalized_status = "UNKNOWN"
-
-        # --- Création de l’enregistrement ---
         record = PipelineRun(
             run_type=run_type.lower().strip(),
             status=normalized_status,
@@ -118,52 +193,32 @@ def log_pipeline(run_type: str, status: str, started_at: str, finished_at: str, 
             ended_at=end_dt,
             duration_seconds=duration,
             triggered_by=triggered_by,
-            note=f"Log pipeline {run_type} - {normalized_status}",
-            model_path=None,
-            dataset_path=None,
-            predictions_path=None,
+            log_messages=f"[{datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')}] Log pipeline CLI inséré",
         )
-
-        # Ajoute une trace éventuelle du log_file (si colonne existante)
-        if hasattr(PipelineRun, "log_file"):
-            setattr(record, "log_file", log_path)
+        if hasattr(PipelineRun, "attachments"):
+            record.attachments = log_file
 
         db.add(record)
         db.commit()
+        db.refresh(record)
+        print(f"✅ Log pipeline enregistré (run_id={record.id}, status={record.status})")
 
-        print("\n✅ Log pipeline enregistré avec succès :")
-        print(f"   • Type       : {run_type}")
-        print(f"   • Statut     : {normalized_status}")
-        print(f"   • Début      : {started_at}")
-        print(f"   • Fin        : {finished_at}")
-        print(f"   • Durée      : {duration} sec")
-        print(f"   • Contexte   : {triggered_by}")
-        print(f"   • Log file   : {os.path.basename(log_path)}")
-
-    except (OperationalError, SQLAlchemyError) as db_err:
-        db.rollback()
-        print(f"❌ Erreur SQLAlchemy : {db_err}")
     except Exception as e:
         db.rollback()
-        print(f"💥 Erreur inattendue : {e}")
+        print(f"💥 Erreur lors de l’enregistrement CLI : {e}")
     finally:
         db.close()
 
 # ============================================================
-# 🚀 Entrée CLI
+# 🚀 Entrée CLI directe
 # ============================================================
 if __name__ == "__main__":
-    if len(sys.argv) < 6:
-        print("❌ Utilisation :")
+    if len(sys.argv) == 6:
+        run_type, status, started_at, finished_at, log_file = [x.strip() for x in sys.argv[1:6]]
+        log_pipeline(run_type, status, started_at, finished_at, log_file)
+    else:
+        print("💡 Utilisation :")
         print("   python3 backend/scripts/log_pipeline.py <run_type> <status> <started_at> <finished_at> <log_file>")
         print("\nExemple :")
-        print("   python3 backend/scripts/log_pipeline.py nightly OK 2025-10-07T00:00:00 2025-10-07T00:01:12 backend/exports/logs/pipeline_nightly.log")
-        sys.exit(1)
-
-    run_type = sys.argv[1].strip()
-    status = sys.argv[2].strip()
-    started_at = sys.argv[3].strip()
-    finished_at = sys.argv[4].strip()
-    log_file = sys.argv[5].strip()
-
-    log_pipeline(run_type, status, started_at, finished_at, log_file)
+        print("   python3 backend/scripts/log_pipeline.py nightly OK 2025-10-09T00:00:00 2025-10-09T00:01:12 backend/exports/logs/pipeline_nightly.log")
+        sys.exit(0)

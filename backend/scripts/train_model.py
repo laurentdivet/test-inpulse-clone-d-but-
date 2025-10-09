@@ -35,11 +35,12 @@ PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))    # racine proj
 EXPORT_DIR = os.path.join(BACKEND_DIR, "exports")
 MODEL_DIR = os.path.join(BACKEND_DIR, "models", "ml")
 
+# PYTHONPATH dynamique
 for path in (BACKEND_DIR, PROJECT_ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-# Chargement du .env (priorité backend > racine)
+# Chargement .env
 dotenv_backend = os.path.join(BACKEND_DIR, ".env")
 dotenv_root = os.path.join(PROJECT_ROOT, ".env")
 if os.path.exists(dotenv_backend):
@@ -52,7 +53,7 @@ os.makedirs(MODEL_DIR, exist_ok=True)
 
 
 # ============================================================
-# 🧠 1️⃣ — Chargement du dataset
+# 📥 1️⃣ — Chargement du dataset
 # ============================================================
 def load_dataset(latest_only: bool = True) -> pd.DataFrame:
     """Charge le dataset le plus récent généré par `prepare_dataset.py`."""
@@ -72,7 +73,7 @@ def load_dataset(latest_only: bool = True) -> pd.DataFrame:
     if df.empty:
         raise ValueError("⚠️ Le dataset chargé est vide.")
 
-    # Vérifie que la colonne de date existe
+    # Normalisation des noms de colonnes
     if "date" not in df.columns:
         alt_date = next((c for c in ["sales_date", "day", "timestamp"] if c in df.columns), None)
         if alt_date:
@@ -80,14 +81,13 @@ def load_dataset(latest_only: bool = True) -> pd.DataFrame:
         else:
             raise ValueError("❌ Aucune colonne de date trouvée dans le dataset.")
 
-    # Harmonisation des noms
     if "quantity" in df.columns and "qty" not in df.columns:
         df.rename(columns={"quantity": "qty"}, inplace=True)
 
-    # Nettoyage basique
+    # Nettoyage de base
+    df["date"] = pd.to_datetime(df["date"], errors="coerce")
     df = df.dropna(subset=["price", "qty"], how="any")
     df = df[(df["price"] >= 0) & (df["qty"] >= 0)]
-    df["date"] = pd.to_datetime(df["date"], errors="coerce")
 
     print(f"📊 Dataset chargé : {len(df)} lignes, {len(df.columns)} colonnes.")
     return df
@@ -109,13 +109,19 @@ def prepare_features(df: pd.DataFrame):
     df["month"] = df["date"].dt.month
     df["day"] = df["date"].dt.day
 
+    # Vérifie les colonnes critiques
     expected = {"price", "qty"}
     missing = expected - set(df.columns)
     if missing:
         raise ValueError(f"⚠️ Colonnes manquantes : {missing}")
 
+    # Conversion en types numériques sûrs
+    df["price"] = pd.to_numeric(df["price"], errors="coerce").fillna(0).astype("float32")
+    df["qty"] = pd.to_numeric(df["qty"], errors="coerce").fillna(0).astype("float32")
+
+    # Sélection finale
     X = df[["price", "weekday", "is_weekend", "month", "day"]]
-    y = df["qty"].astype(float)
+    y = df["qty"]
 
     print(f"🧮 Features prêtes ({X.shape[0]} lignes, {X.shape[1]} colonnes).")
     return X, y
@@ -135,8 +141,8 @@ def train_xgboost(X: pd.DataFrame, y: pd.Series):
 
     model = xgb.XGBRegressor(
         objective="reg:squarederror",
-        n_estimators=250,
-        max_depth=6,
+        n_estimators=150,
+        max_depth=5,
         learning_rate=0.1,
         subsample=0.9,
         colsample_bytree=0.9,
@@ -151,15 +157,10 @@ def train_xgboost(X: pd.DataFrame, y: pd.Series):
     print("🤖 Entraînement du modèle XGBoost…")
     model.fit(X_train, y_train)
 
-    # Évaluation du modèle (RMSE universel)
+    # Évaluation simple (RMSE)
     y_pred = model.predict(X_test)
-    try:
-        rmse = mean_squared_error(y_test, y_pred, squared=False)
-    except TypeError:
-        # Compatibilité avec anciennes versions de scikit-learn
-        rmse = mean_squared_error(y_test, y_pred) ** 0.5
-
-    print(f"📊 RMSE (Root Mean Squared Error) = {rmse:.3f}")
+    rmse = mean_squared_error(y_test, y_pred, squared=False)
+    print(f"📈 RMSE (Root Mean Squared Error) = {rmse:.3f}")
 
     if hasattr(model, "feature_names_in_"):
         print(f"🧩 Features utilisées : {list(model.feature_names_in_)}")
@@ -179,14 +180,10 @@ def save_model(model: xgb.XGBRegressor, rmse: float) -> str:
 
     try:
         model.save_model(model_path)
-        # Mise à jour atomique de l’alias “latest”
-        tmp_latest = latest_path + ".tmp"
-        model.save_model(tmp_latest)
-        os.replace(tmp_latest, latest_path)
-
+        model.save_model(latest_path)
         print(f"✅ Modèle sauvegardé : {model_path}")
         print(f"📎 Alias mis à jour : {latest_path}")
-        print(f"📈 RMSE final : {rmse:.3f}")
+        print(f"📊 RMSE final : {rmse:.3f}")
         return os.path.abspath(model_path)
     except Exception as e:
         raise RuntimeError(f"💥 Erreur de sauvegarde du modèle : {e}") from e
@@ -210,7 +207,6 @@ def main(dataset_path: str | None = None) -> str:
 
         print("🏁 Entraînement terminé avec succès ✅")
         return model_path
-
     except Exception as e:
         print(f"❌ Erreur durant l’entraînement du modèle : {e}")
         raise

@@ -2,10 +2,20 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : PipelineRun (harmonisé DB)
+Modèle : PipelineRun (harmonisé Inpulse-AI Clone)
 ------------------------------------------------------------
-Historique des exécutions du pipeline de prévision / ETL / ML.
-Aligné avec MySQL (VARCHAR + collation utf8mb4_unicode_ci).
+Journalise chaque exécution complète du pipeline :
+ - nightly (cron planifié)
+ - hourly (incrémental)
+ - manual (exécution manuelle)
+ - refresh_views (rafraîchissement SQL)
+
+Utilisé par :
+  - run_pipeline.py
+  - log_pipeline.py
+  - dashboard (vues SQL pipeline_runs)
+
+100 % compatible MySQL (utf8mb4_unicode_ci)
 ============================================================
 """
 
@@ -18,156 +28,190 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.db import Base
 
+# ============================================================
+# 📚 Constantes de validation
+# ============================================================
 PIPELINE_RUN_TYPES = ("nightly", "hourly", "manual", "refresh_views")
-PIPELINE_RUN_STATUS = ("RUNNING", "OK", "FAIL")
+PIPELINE_RUN_STATUS = ("running", "success", "failed")
 
-
+# ============================================================
+# 🧱 Modèle ORM
+# ============================================================
 class PipelineRun(Base):
-    """
-    Table : pipeline_runs
-    ---------------------
-    Journalise chaque exécution complète du pipeline (forecast, refresh, etc.)
-    avec horodatage, statut et durée pour audit et monitoring.
-    """
-
     __tablename__ = "pipeline_runs"
     __table_args__ = (
         sa.CheckConstraint(f"run_type IN {PIPELINE_RUN_TYPES}", name="ck_pipeline_run_type"),
         sa.CheckConstraint(f"status IN {PIPELINE_RUN_STATUS}", name="ck_pipeline_run_status"),
-        sa.Index("ix_pipeline_runs_run_type", "run_type"),
+        sa.Index("ix_pipeline_runs_type", "run_type"),
         sa.Index("ix_pipeline_runs_status", "status"),
         {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
     )
 
-    # ============================================================
-    # 🧱 Colonnes principales
-    # ============================================================
+    # --------------------------------------------------------
+    # 🆔 Identité
+    # --------------------------------------------------------
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique du run de pipeline",
+        comment="Identifiant unique du run du pipeline",
     )
 
+    # --------------------------------------------------------
+    # ⚙️ Métadonnées d’exécution
+    # --------------------------------------------------------
     run_type: Mapped[str] = mapped_column(
         sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=False,
         server_default=text("'manual'"),
-        comment="Type d’exécution du pipeline (nightly, hourly, manual, refresh_views)",
+        comment="Type du run : nightly | hourly | manual | refresh_views",
     )
 
     status: Mapped[str] = mapped_column(
-        sa.String(50, collation="utf8mb4_unicode_ci"),
+        sa.String(20, collation="utf8mb4_unicode_ci"),
         nullable=False,
-        server_default=text("'RUNNING'"),
-        comment="Statut du pipeline (RUNNING, OK, FAIL)",
-    )
-
-    started_at: Mapped[datetime] = mapped_column(
-        sa.DateTime,
-        nullable=False,
-        server_default=func.current_timestamp(),
-        comment="Horodatage du début du run",
-    )
-
-    ended_at: Mapped[datetime | None] = mapped_column(
-        sa.DateTime,
-        nullable=True,
-        comment="Horodatage de fin du run (si terminé)",
-    )
-
-    duration_sec: Mapped[float | None] = mapped_column(
-        sa.Float,
-        nullable=True,
-        comment="Durée totale du run en secondes",
-    )
-
-    log_file: Mapped[str | None] = mapped_column(
-        sa.String(255, collation="utf8mb4_unicode_ci"),
-        nullable=True,
-        comment="Chemin du fichier log généré (ex : logs/run_15_manual_2025-10-06.log)",
+        server_default=text("'running'"),
+        comment="Statut : running | success | failed",
     )
 
     triggered_by: Mapped[str | None] = mapped_column(
         sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Utilisateur, tâche planifiée ou processus ayant déclenché le run",
+        comment="Déclencheur : cron | system | ci | manual",
     )
 
-    message: Mapped[str | None] = mapped_column(
+    # --------------------------------------------------------
+    # 🕓 Chronométrage
+    # --------------------------------------------------------
+    started_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
+        nullable=False,
+        server_default=func.current_timestamp(),
+        comment="Horodatage de début du run",
+    )
+
+    ended_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime,
+        nullable=True,
+        comment="Horodatage de fin du run",
+    )
+
+    duration_seconds: Mapped[float | None] = mapped_column(
+        sa.Float,
+        nullable=True,
+        comment="Durée totale du run en secondes",
+    )
+
+    # --------------------------------------------------------
+    # 🧾 Logs et fichiers
+    # --------------------------------------------------------
+    log_file: Mapped[str | None] = mapped_column(
+        sa.String(255, collation="utf8mb4_unicode_ci"),
+        nullable=True,
+        comment="Chemin du fichier log principal",
+    )
+
+    log_messages: Mapped[str | None] = mapped_column(
         sa.Text(collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Message final ou résumé d’exécution (succès / erreur)",
+        comment="Concaténation de messages internes du pipeline (log_run)",
     )
 
+    attachments: Mapped[str | None] = mapped_column(
+        sa.Text(collation="utf8mb4_unicode_ci"),
+        nullable=True,
+        comment="Fichiers associés au run (exports, rapports, audits)",
+    )
+
+    # --------------------------------------------------------
+    # 🤖 Sorties du pipeline (fichiers générés)
+    # --------------------------------------------------------
+    dataset_path: Mapped[str | None] = mapped_column(
+        sa.String(255, collation="utf8mb4_unicode_ci"),
+        nullable=True,
+        comment="Chemin du dataset généré (prepare_dataset)",
+    )
+
+    model_path: Mapped[str | None] = mapped_column(
+        sa.String(255, collation="utf8mb4_unicode_ci"),
+        nullable=True,
+        comment="Chemin du modèle XGBoost sauvegardé (train_model)",
+    )
+
+    predictions_path: Mapped[str | None] = mapped_column(
+        sa.String(255, collation="utf8mb4_unicode_ci"),
+        nullable=True,
+        comment="Chemin du CSV de prévisions généré (predict_sales)",
+    )
+
+    # --------------------------------------------------------
+    # 💬 Notes / Commentaires
+    # --------------------------------------------------------
+    note: Mapped[str | None] = mapped_column(
+        sa.String(255, collation="utf8mb4_unicode_ci"),
+        nullable=True,
+        comment="Commentaire ou message d’état final",
+    )
+
+    # --------------------------------------------------------
+    # 🕒 Timestamps techniques
+    # --------------------------------------------------------
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Horodatage de création de l’enregistrement",
+        comment="Création de l’enregistrement",
     )
 
     updated_at: Mapped[datetime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
-        comment="Horodatage de dernière mise à jour",
+        comment="Dernière mise à jour automatique",
     )
 
-    # ============================================================
+    # --------------------------------------------------------
     # 🔗 Relations ORM
-    # ============================================================
+    # --------------------------------------------------------
     sales_forecasts: Mapped[list["SalesForecast"]] = relationship(
         "SalesForecast",
         back_populates="pipeline_run",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Prévisions agrégées générées par ce run de pipeline.",
+        doc="Prévisions agrégées générées par ce run.",
     )
 
-    # ============================================================
+    # --------------------------------------------------------
     # ⚙️ Méthodes utilitaires
-    # ============================================================
-    def mark_finished(
-        self,
-        success: bool = True,
-        duration: float | None = None,
-        message: str | None = None,
-    ) -> None:
-        """
-        Marque la fin du run avec un statut, une durée et un message optionnels.
-        (Utilisé à la fin de run_pipeline.py)
-        """
-        self.status = "OK" if success else "FAIL"
+    # --------------------------------------------------------
+    def mark_finished(self, success: bool = True, duration: float | None = None, message: str | None = None) -> None:
+        """Marque la fin du run avec un statut et message optionnels."""
+        self.status = "success" if success else "failed"
         self.ended_at = datetime.utcnow()
         if duration is not None:
-            self.duration_sec = duration
+            self.duration_seconds = duration
         if message:
-            self.message = message
+            self.note = message
 
     def as_dict(self) -> dict:
-        """Version sérialisable pour API / dashboard / audit."""
+        """Retourne une version sérialisable pour API / dashboard."""
         return {
             "id": self.id,
             "run_type": self.run_type,
             "status": self.status,
+            "triggered_by": self.triggered_by,
             "started_at": self.started_at.isoformat() if self.started_at else None,
             "ended_at": self.ended_at.isoformat() if self.ended_at else None,
-            "duration_sec": self.duration_sec,
+            "duration_seconds": self.duration_seconds,
             "log_file": self.log_file,
-            "triggered_by": self.triggered_by,
-            "message": self.message,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+            "note": self.note,
         }
 
-    # ============================================================
+    # --------------------------------------------------------
     # 🧾 Représentation lisible
-    # ============================================================
+    # --------------------------------------------------------
     def __repr__(self) -> str:
         return (
-            f"<PipelineRun(id={self.id}, run_type='{self.run_type}', "
-            f"status='{self.status}', started_at={self.started_at}, "
-            f"ended_at={self.ended_at}, duration_sec={self.duration_sec}, "
-            f"triggered_by='{self.triggered_by}')>"
+            f"<PipelineRun(id={self.id}, type='{self.run_type}', status='{self.status}', "
+            f"started_at={self.started_at}, duration={self.duration_seconds}, triggered_by='{self.triggered_by}')>"
         )

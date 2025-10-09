@@ -29,7 +29,7 @@ class Sale(Base):
 
     __tablename__ = "sales"
     __table_args__ = (
-        sa.Index("ix_sales_date", "date"),
+        sa.Index("ix_sales_sale_date", "sale_date"),
         sa.Index("ix_sales_store_id", "store_id"),
         sa.Index("ix_sales_menu_item_id", "menu_item_id"),
         {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
@@ -66,7 +66,7 @@ class Sale(Base):
         sa.ForeignKey("stores.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
-        comment="Identifiant du point de vente / vitrine (optionnel)",
+        comment="Point de vente associé à la vente (magasin, vitrine, etc.)",
     )
 
     quantity: Mapped[int] = mapped_column(
@@ -80,16 +80,16 @@ class Sale(Base):
         sa.Float,
         nullable=False,
         server_default=text("0.0"),
-        comment="Chiffre d'affaires généré par cette vente (€)",
+        comment="Chiffre d’affaires généré par cette ligne (€ TTC)",
     )
 
     gross_margin: Mapped[float | None] = mapped_column(
         sa.Float,
         nullable=True,
-        comment="Marge brute (revenu - coût recette)",
+        comment="Marge brute calculée (revenu - coût recette)",
     )
 
-    date: Mapped[date] = mapped_column(
+    sale_date: Mapped[date] = mapped_column(
         sa.Date,
         nullable=False,
         index=True,
@@ -99,7 +99,7 @@ class Sale(Base):
     source_system: Mapped[str | None] = mapped_column(
         sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Système source (ex : Square, Deliverect, CSV, POS API...)",
+        comment="Système source (POS, API, import CSV...)",
     )
 
     created_at: Mapped[sa.DateTime] = mapped_column(
@@ -137,7 +137,7 @@ class Sale(Base):
         "Store",
         back_populates="sales",
         lazy="joined",
-        doc="Point de vente associé à la vente.",
+        doc="Magasin ou vitrine associé à la vente.",
     )
 
     # ============================================================
@@ -146,12 +146,12 @@ class Sale(Base):
     @property
     def total_price(self) -> float:
         """Alias pour compatibilité avec OrderItem.total_price."""
-        return self.revenue or 0.0
+        return float(self.revenue or 0.0)
 
     @total_price.setter
     def total_price(self, value: float):
         """Permet d’affecter un total en utilisant l’alias `total_price`."""
-        self.revenue = value or 0.0
+        self.revenue = float(value or 0.0)
 
     def compute_margin(self, recipe_cost: float | None = None) -> None:
         """Calcule et met à jour la marge brute (revenu - coût recette)."""
@@ -175,17 +175,18 @@ class Sale(Base):
     # 🧾 Sérialisation & affichage
     # ============================================================
     def as_dict(self) -> dict:
-        """Retourne une version simplifiée pour API / dashboard."""
+        """Retourne une version sérialisable pour API / dashboard."""
         return {
             "id": self.id,
             "order_id": self.order_id,
             "menu_item_id": self.menu_item_id,
             "menu_item_name": getattr(self.menu_item, "name", None),
             "store_id": self.store_id,
+            "store_name": getattr(self.store, "name", None),
             "quantity": self.quantity,
             "revenue": self.revenue,
             "gross_margin": self.gross_margin,
-            "date": self.date.isoformat() if self.date else None,
+            "sale_date": self.sale_date.isoformat() if self.sale_date else None,
             "source_system": self.source_system,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
@@ -195,7 +196,7 @@ class Sale(Base):
         return (
             f"<Sale(id={self.id}, order_id={self.order_id}, menu_item_id={self.menu_item_id}, "
             f"store_id={self.store_id}, qty={self.quantity}, revenue={self.revenue}, "
-            f"margin={self.gross_margin}, date={self.date})>"
+            f"margin={self.gross_margin}, sale_date={self.sale_date})>"
         )
 
 
@@ -205,8 +206,8 @@ class Sale(Base):
 @event.listens_for(Sale, "before_insert")
 def set_default_sale_date(mapper, connection, target):
     """
-    Si la date n’est pas fournie, on insère automatiquement la date du jour.
-    Évite les erreurs d’intégrité lors des seeds ou imports CSV.
+    Si la date de vente n’est pas fournie, on insère automatiquement la date du jour.
+    Évite les erreurs d’intégrité lors des seeds, imports CSV ou prédictions.
     """
-    if not target.date:
-        target.date = date.today()
+    if not target.sale_date:
+        target.sale_date = date.today()
