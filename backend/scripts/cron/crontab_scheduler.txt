@@ -1,0 +1,12 @@
+# ==========================================================
+# 🧠 Inpulse-AI Clone — Docker Scheduler (Laurent Divet)
+# ==========================================================
+
+# 🕓 04h00 — Rafraîchissement des vues SQL
+0 4 * * * bash /app/backend/scripts/cron/cron_run_refresh.sh >> /app/backend/logs/cron_refresh.log 2>&1
+
+# 🕕 06h00 — Pipeline global complet (Nightly)
+0 6 * * * bash /app/backend/scripts/cron/cron_run_nightly.sh >> /app/backend/logs/cron_nightly.log 2>&1
+
+# 🕐 07h00-22h00 — Pipeline incrémental
+0 7-22 * * * bash /app/backend/scripts/cron/cron_run_incremental.sh >> /app/backend/logs/cron_incremental.log 2>&1

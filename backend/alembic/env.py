@@ -7,11 +7,11 @@ from alembic import context
 # ============================================================
 # 📦 Configuration des chemins
 # ============================================================
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))        # backend/alembic
-BACKEND_DIR = os.path.abspath(os.path.join(BASE_DIR, ".."))  # backend/
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))         # backend/alembic
+BACKEND_DIR = os.path.abspath(os.path.join(BASE_DIR, ".."))   # backend/
 PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))  # racine projet
 
-# S'assurer que backend/ est dans le PYTHONPATH
+# Ajouter backend/ et la racine au PYTHONPATH
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 if PROJECT_ROOT not in sys.path:
@@ -35,6 +35,31 @@ elif os.path.exists(dotenv_root):
 # ============================================================
 try:
     from backend.db import Base, SQLALCHEMY_DATABASE_URL
+
+    # ⚙️ Import explicite de tous les modèles pour l’autogénération Alembic
+    from backend.models import (
+        customer,
+        dashboard_suppliers,
+        forecast_details,
+        ingredients,
+        inventory_items,
+        menu_item,
+        order_items,
+        orders,
+        pipeline_run,
+        purchase,
+        recipe_ingredients,
+        recipes,
+        sales,
+        sales_forecast,
+        store,
+        suppliers,
+        supplier_items,
+        supplier_orders,
+        user,
+        weather_data,
+    )
+
 except Exception as e:
     print(f"❌ Erreur lors de l'import des modèles : {e}")
     Base = None
@@ -44,12 +69,19 @@ except Exception as e:
 # ⚙️ Configuration Alembic
 # ============================================================
 config = context.config
+
+# Lire la config du fichier alembic.ini pour le logging
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+# Lier la métadonnée SQLAlchemy
 target_metadata = Base.metadata if Base else None
 
+# ============================================================
+# 🚀 Exécution des migrations
+# ============================================================
 def run_migrations_offline():
+    """Mode offline — exécute les migrations sans connexion DB."""
     context.configure(
         url=SQLALCHEMY_DATABASE_URL,
         target_metadata=target_metadata,
@@ -59,7 +91,9 @@ def run_migrations_offline():
     with context.begin_transaction():
         context.run_migrations()
 
+
 def run_migrations_online():
+    """Mode online — se connecte à la DB et exécute les migrations."""
     connectable = engine_from_config(
         {"sqlalchemy.url": SQLALCHEMY_DATABASE_URL},
         prefix="sqlalchemy.",
@@ -70,6 +104,7 @@ def run_migrations_online():
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
             context.run_migrations()
+
 
 if context.is_offline_mode():
     run_migrations_offline()

@@ -1,0 +1,91 @@
+# ==========================================================
+# 🧠 Inpulse-AI Clone — Docker Compose Stack
+# ----------------------------------------------------------
+# Services :
+# - MySQL (DB)
+# - FastAPI (API)
+# - Scheduler (Cron Jobs ML)
+# ==========================================================
+
+services:
+  # --------------------------------------------------------
+  # 🗄️ Base de données MySQL
+  # --------------------------------------------------------
+  db:
+    image: mysql:8.0
+    container_name: inpulse_db
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${DB_NAME:-inpulse}
+      MYSQL_USER: ${DB_USER:-inpulse}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-inpulse}
+    ports:
+      - "3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - inpulse_net
+
+  # --------------------------------------------------------
+  # ⚡ API FastAPI (backend principal)
+  # --------------------------------------------------------
+  api:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    container_name: inpulse_api
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn backend.main:app --host 0.0.0.0 --port ${API_PORT:-8000}"
+    env_file:
+      - ../.env
+    environment:
+      - PYTHONUNBUFFERED=1
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - ..:/app
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: always
+    networks:
+      - inpulse_net
+
+  # --------------------------------------------------------
+  # ⏱️ Scheduler (cron Docker pour pipeline ML)
+  # --------------------------------------------------------
+  scheduler:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile.scheduler
+    container_name: inpulse_scheduler
+    env_file:
+      - ../.env
+    environment:
+      - TZ=Europe/Paris
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ..:/app
+    depends_on:
+      - api
+      - db
+    restart: always
+    networks:
+      - inpulse_net
+
+# ------------------------------------------------------------
+# 🔒 Volumes & Réseau
+# ------------------------------------------------------------
+volumes:
+  db_data:
+
+networks:
+  inpulse_net:
+    driver: bridge

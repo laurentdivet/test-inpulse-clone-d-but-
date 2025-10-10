@@ -1,0 +1,35 @@
+# ==========================================================
+# 🧠 Inpulse-AI Clone — Scheduler Container
+# ==========================================================
+FROM python:3.13-slim
+
+# Installer cron et dépendances système
+RUN apt-get update && apt-get install -y cron bash && rm -rf /var/lib/apt/lists/*
+
+# Définir le dossier de travail
+WORKDIR /app
+
+# Copier le code du backend
+COPY . /app
+
+# Installer les dépendances Python
+RUN pip install --no-cache-dir -r backend/requirements.txt
+
+# Donner les permissions d’exécution
+RUN chmod +x /app/backend/scripts/cron/*.sh
+
+# Copier le crontab personnalisé
+COPY backend/scripts/cron/crontab_scheduler.txt /etc/cron.d/inpulse_scheduler
+
+# Appliquer les droits corrects
+RUN chmod 0644 /etc/cron.d/inpulse_scheduler
+
+# Enregistrer le cron job
+RUN crontab /etc/cron.d/inpulse_scheduler
+
+# Dossier des logs
+RUN mkdir -p /app/backend/logs
+
+# Lancer cron au démarrage du conteneur
+CMD cron -f
+
