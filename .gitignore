@@ -239,3 +239,5 @@ junit.xml
 get-pip.py
 D-lice-Go/
 test_db_connection.py
+echo "backend/backend/" >> .gitignore
+echo "meili_data_v1.12/" >> .gitignore
