@@ -2,30 +2,25 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : SalesForecast (harmonisé DB)
+📈 Modèle : SalesForecast (harmonisé DB)
 ------------------------------------------------------------
 Prévision agrégée générée automatiquement par le pipeline ML.
 Chaque enregistrement représente une prévision globale sur
 une date donnée, pour un produit (MenuItem) et, éventuellement,
-un point de vente (Store).
-
-Les lignes détaillées (jour × magasin × produit) sont stockées
-dans ForecastDetail.
-
-Chaque prévision peut être reliée à un PipelineRun pour audit
-et traçabilité complète.
+un point de vente (Store), avec traçabilité vers PipelineRun.
 ============================================================
 """
 
 from __future__ import annotations
+from typing import Optional, List
 from datetime import date as _date, datetime
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, backref
 from sqlalchemy.sql import func, text
 
 from backend.db import Base
-from backend.models.pipeline_run import PipelineRun  # ✅ FK reconnue pour Alembic
 
 
 class SalesForecast(Base):
@@ -33,23 +28,30 @@ class SalesForecast(Base):
     Table : sales_forecasts
     -----------------------
     Contient les prévisions agrégées (date + produit + store),
-    issues du pipeline ML.
+    issues du pipeline ML, avec lien optionnel vers PipelineRun.
     """
 
     __tablename__ = "sales_forecasts"
+    __module__ = "backend.models.sales_forecast"
     __table_args__ = (
-        sa.UniqueConstraint(
-            "date", "menu_item_id", "store_id",
-            name="uq_salesforecast_unique_key",
-        ),
+        # Index présents en base (doivent matcher exactement)
         sa.Index("ix_salesforecast_store_date", "store_id", "date"),
         sa.Index("ix_salesforecast_item_date", "menu_item_id", "date"),
-        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
+        sa.Index("ix_sales_forecasts_menu_item_id", "menu_item_id"),
+        sa.Index("ix_sales_forecasts_date", "date"),
+        sa.Index("ix_sales_forecasts_store_id", "store_id"),
+        sa.Index("ix_sales_forecasts_pipeline_run_id", "pipeline_run_id"),
+        {
+            "mysql_engine": "InnoDB",
+            "mysql_charset": "utf8mb4",
+            "mysql_collate": "utf8mb4_unicode_ci",
+        },
     )
 
     # ============================================================
     # 🧱 Colonnes principales
     # ============================================================
+
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
@@ -58,29 +60,26 @@ class SalesForecast(Base):
     )
 
     # --- Produit concerné ---
-    menu_item_id: Mapped[int | None] = mapped_column(
+    menu_item_id: Mapped[Optional[int]] = mapped_column(
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("menu_items.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
-        index=True,
         comment="Produit (MenuItem) concerné par la prévision",
     )
 
     # --- Point de vente concerné ---
-    store_id: Mapped[int | None] = mapped_column(
+    store_id: Mapped[Optional[int]] = mapped_column(
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("stores.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
-        index=True,
         comment="Point de vente associé à la prévision (optionnel)",
     )
 
     # --- Lien vers le pipeline run (audit & traçabilité) ---
-    pipeline_run_id: Mapped[int | None] = mapped_column(
+    pipeline_run_id: Mapped[Optional[int]] = mapped_column(
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("pipeline_runs.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
-        index=True,
         comment="Run du pipeline ayant généré cette prévision (nullable si import manuel)",
     )
 
@@ -88,7 +87,6 @@ class SalesForecast(Base):
     date: Mapped[_date] = mapped_column(
         sa.Date,
         nullable=False,
-        index=True,
         comment="Date prévue (jour de vente future)",
     )
 
@@ -103,23 +101,23 @@ class SalesForecast(Base):
     predicted_qty: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
-        server_default=text("0.0"),
+        server_default=text("0"),
         comment="Volume total prédit des ventes (quantité)",
     )
 
-    predicted_revenue: Mapped[float | None] = mapped_column(
+    predicted_revenue: Mapped[Optional[float]] = mapped_column(
         sa.Float,
         nullable=True,
         comment="Chiffre d’affaires prévisionnel (€ TTC)",
     )
 
-    confidence_interval: Mapped[float | None] = mapped_column(
+    confidence_interval: Mapped[Optional[float]] = mapped_column(
         sa.Float,
         nullable=True,
         comment="Intervalle de confiance de la prévision (±)",
     )
 
-    model_version: Mapped[str | None] = mapped_column(
+    model_version: Mapped[Optional[str]] = mapped_column(
         sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=True,
         server_default=text("'xgb_v1'"),
@@ -144,29 +142,32 @@ class SalesForecast(Base):
     # ============================================================
     # 🔗 Relations ORM
     # ============================================================
-    menu_item: Mapped["MenuItem"] = relationship(
+
+    # backref crée l’attribut côté MenuItem/Store s’il n’existe pas déjà,
+    # évitant de dépendre d’un nom exact existant.
+    menu_item = relationship(
         "MenuItem",
-        back_populates="sales_forecasts",
+        backref=backref("sales_forecasts", lazy="selectin"),
         lazy="joined",
         doc="Produit (MenuItem) auquel cette prévision est associée.",
     )
 
-    store: Mapped["Store"] = relationship(
+    store = relationship(
         "Store",
-        back_populates="forecasts",
+        backref=backref("sales_forecasts", lazy="selectin"),
         lazy="joined",
         doc="Point de vente (Store) associé à la prévision (facultatif).",
     )
 
-    forecast_details: Mapped[list["ForecastDetail"]] = relationship(
+    forecast_details: Mapped[List["ForecastDetail"]] = relationship(
         "ForecastDetail",
-        back_populates="forecast",
+        back_populates="sales_forecast",
         cascade="all, delete-orphan",
         lazy="selectin",
         doc="Détails de la prévision (par jour, produit et magasin).",
     )
 
-    pipeline_run: Mapped["PipelineRun"] = relationship(
+    pipeline_run = relationship(
         "PipelineRun",
         back_populates="sales_forecasts",
         lazy="joined",
@@ -176,39 +177,6 @@ class SalesForecast(Base):
     # ============================================================
     # 🧮 Méthodes utilitaires
     # ============================================================
-    def update_from_details(self) -> None:
-        """Met à jour les champs agrégés à partir des ForecastDetail liés."""
-        details = self.forecast_details or []
-        if not details:
-            self.predicted_qty = 0.0
-            self.predicted_revenue = None
-            self.forecast_horizon = 0
-            return
-
-        try:
-            total_qty = 0.0
-            total_rev = 0.0
-            have_price = False
-
-            for fd in details:
-                qty = float(getattr(fd, "predicted_qty", 0.0) or 0.0)
-                total_qty += qty
-
-                mi = getattr(fd, "menu_item", None)
-                unit_price = getattr(mi, "selling_price", None) if mi else None
-                if unit_price is not None:
-                    have_price = True
-                    total_rev += qty * float(unit_price)
-
-            dates = {getattr(fd, "forecast_date", None) for fd in details}
-            dates.discard(None)
-
-            self.predicted_qty = round(total_qty, 2)
-            self.predicted_revenue = round(total_rev, 2) if have_price else None
-            self.forecast_horizon = len(dates)
-
-        except Exception as e:
-            print(f"[WARN] SalesForecast.update_from_details() : {e}")
 
     def as_dict(self) -> dict:
         """Retourne une version sérialisable (API / dashboard)."""
@@ -229,9 +197,6 @@ class SalesForecast(Base):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
-    # ============================================================
-    # 🧾 Représentation lisible
-    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<SalesForecast(id={self.id}, menu_item_id={self.menu_item_id}, "
