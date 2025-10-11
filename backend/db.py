@@ -4,7 +4,9 @@
 ===============================================================
 📦 Module : backend/db.py
 ---------------------------------------------------------------
-Connexion MySQL via SQLAlchemy + gestion robuste de l'environnement.
+Connexion MySQL robuste via SQLAlchemy, avec fallback automatique :
+- Tente d’abord sur l’hôte déclaré (ex: "db" pour Docker)
+- Si échec, bascule automatiquement sur "localhost"
 ===============================================================
 """
 
@@ -23,11 +25,13 @@ from dotenv import load_dotenv
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))            # backend/
 PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, ".."))     # racine projet
 
-# 🔧 Ajoute backend/ au PYTHONPATH si absent
-if BASE_DIR not in sys.path:
+# 🔧 Ajoute backend/ et racine au PYTHONPATH si absents
+if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
+if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
+# 🔍 Recherche du fichier .env (backend ou racine)
 ENV_BACKEND = os.path.join(BASE_DIR, ".env")
 ENV_ROOT = os.path.join(PROJECT_ROOT, ".env")
 
@@ -57,42 +61,49 @@ DEBUG = os.getenv("DEBUG", "false").lower() in ("1", "true", "yes")
 # Encodage sûr du mot de passe
 safe_password = urllib.parse.quote_plus(DB_PASSWORD)
 
-# URL complète SQLAlchemy
-SQLALCHEMY_DATABASE_URL = (
-    f"mysql+pymysql://{DB_USER}:{safe_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
-)
-
 # ============================================================
-# 🧱 Base ORM commune
+# ⚙️ Création du moteur SQLAlchemy (avec fallback automatique)
 # ============================================================
-Base = declarative_base()
-
-# ============================================================
-# ⚙️ Création du moteur SQLAlchemy
-# ============================================================
-try:
-    engine = create_engine(
-        SQLALCHEMY_DATABASE_URL,
+def create_sqlalchemy_engine(host: str):
+    """Crée un moteur SQLAlchemy pour un hôte donné."""
+    url = f"mysql+pymysql://{DB_USER}:{safe_password}@{host}:{DB_PORT}/{DB_NAME}"
+    return create_engine(
+        url,
         echo=DEBUG,
         pool_pre_ping=True,
         pool_recycle=3600,
         pool_size=10,
         max_overflow=20,
         future=True,
-    )
-except Exception as e:
-    raise RuntimeError(f"❌ Erreur de création du moteur SQLAlchemy : {e}")
+    ), url
+
+
+def test_connection(engine, url: str) -> bool:
+    """Teste la connexion au moteur donné."""
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        print(f"✅ Connexion à la base réussie : {url}")
+        return True
+    except Exception as e:
+        print(f"❌ Échec de connexion ({url}) : {e}")
+        return False
+
+
+# Tentative initiale (souvent 'db' en Docker)
+engine, SQLALCHEMY_DATABASE_URL = create_sqlalchemy_engine(DB_HOST)
+
+if not test_connection(engine, SQLALCHEMY_DATABASE_URL):
+    print("🔁 Tentative de fallback automatique sur localhost...")
+    engine, SQLALCHEMY_DATABASE_URL = create_sqlalchemy_engine("localhost")
+    if not test_connection(engine, SQLALCHEMY_DATABASE_URL):
+        print("💥 Impossible d’établir une connexion MySQL sur aucun hôte ('db' ni 'localhost').")
+        raise SystemExit(1)
 
 # ============================================================
-# 🔍 Vérification de la connexion
+# 🧱 Base ORM commune
 # ============================================================
-try:
-    with engine.connect() as conn:
-        conn.execute(text("SELECT 1"))
-        print(f"✅ Connexion à la base établie avec succès : {SQLALCHEMY_DATABASE_URL}")
-except Exception as e:
-    print(f"❌ Échec de connexion à la base ({SQLALCHEMY_DATABASE_URL}) : {e}")
-    raise SystemExit(1)
+Base = declarative_base()
 
 # ============================================================
 # 🧩 Session SQLAlchemy

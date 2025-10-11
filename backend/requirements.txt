@@ -45,3 +45,8 @@ tqdm==4.66.5
 python-multipart==0.0.9
 Jinja2==3.1.4
 itsdangerous==2.2.0
+reportlab==4.2.5
+dash-bootstrap-components==1.6.0
+dash-bootstrap-components==1.6.0
+dash-extensions==1.0.13
+reportlab==4.2.5

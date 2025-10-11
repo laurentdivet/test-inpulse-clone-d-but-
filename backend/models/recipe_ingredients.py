@@ -22,7 +22,7 @@ class RecipeIngredient(Base):
     Table : recipe_ingredients
     --------------------------
     Lie une recette (Recipe) à un ingrédient (Ingredient)
-    avec sa quantité, unité et taux de perte.
+    avec sa quantité, son unité et son taux de perte.
     """
 
     __tablename__ = "recipe_ingredients"
@@ -70,28 +70,28 @@ class RecipeIngredient(Base):
         sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=False,
         server_default=text("'g'"),
-        comment="Unité de mesure (ex : g, L, pièce)",
+        comment="Unité de mesure utilisée (ex : g, L, pièce)",
     )
 
     waste_rate: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
         server_default=text("0.0"),
-        comment="Taux de perte (ex : 5 pour 5%) appliqué au coût total",
+        comment="Taux de perte (%) appliqué au coût total de l’ingrédient",
     )
 
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Date de création de la ligne",
+        comment="Date de création de la ligne recette-ingrédient",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
-        comment="Date de dernière modification",
+        comment="Date de dernière modification de la ligne",
     )
 
     # ============================================================
@@ -133,18 +133,24 @@ class RecipeIngredient(Base):
             )
             return 0.0
 
+    def formatted_cost(self) -> str:
+        """Retourne une version lisible du coût total (ex : '1.25 €')."""
+        return f"{self.total_cost():.2f} €"
+
     def as_dict(self) -> dict:
-        """Retourne une représentation lisible pour API / dashboard."""
+        """Retourne une représentation lisible pour API / dashboard / export."""
         return {
             "id": self.id,
             "recipe_id": self.recipe_id,
             "ingredient_id": self.ingredient_id,
             "ingredient_name": getattr(self.ingredient, "name", None),
+            "ingredient_category": getattr(self.ingredient, "category", None),
             "ingredient_cost": getattr(self.ingredient, "cost", 0.0),
             "quantity": self.quantity,
             "unit": self.unit,
             "waste_rate": self.waste_rate,
             "total_cost": self.total_cost(),
+            "formatted_cost": self.formatted_cost(),
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }

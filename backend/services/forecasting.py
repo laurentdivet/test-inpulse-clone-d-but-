@@ -13,6 +13,7 @@ dataset exporté par `prepare_dataset.py`.
 3️⃣ Entraîner ou recharger le modèle XGBoost
 4️⃣ Générer les prévisions futures
 5️⃣ Sauvegarder le modèle et insérer en base
+6️⃣ Rafraîchir les vues dashboard après exécution
 ============================================================
 """
 
@@ -21,11 +22,11 @@ from datetime import datetime, timedelta
 import pandas as pd
 import joblib
 from xgboost import XGBRegressor
-from sqlalchemy import insert
+from sqlalchemy import insert, text
+from sqlalchemy.orm import Session
 from backend.db import SessionLocal
 from backend.models.sales_forecast import SalesForecast
 from backend.models.forecast_details import ForecastDetail
-
 
 # ============================================================
 # 📁 Chemins & initialisation
@@ -40,9 +41,9 @@ os.makedirs(MODEL_DIR, exist_ok=True)
 
 
 # ============================================================
-# 🚀 Fonction principale
+# 🚀 Fonction principale : prévisions de ventes
 # ============================================================
-def forecast_sales(horizon: int = 7, dataset_path: str | None = None):
+def forecast_sales(horizon: int = 7, dataset_path: str | None = None) -> list[dict]:
     """
     Entraîne ou recharge le modèle XGBoost et génère les prévisions futures.
     Retourne une liste [{date, predicted_sales}, ...]
@@ -76,26 +77,22 @@ def forecast_sales(horizon: int = 7, dataset_path: str | None = None):
         print("⚠️ Dataset vide, aucune prévision générée.")
         return forecasts
 
-    # Normaliser les noms de colonnes
     df.columns = [c.lower().strip() for c in df.columns]
 
-    # 🔧 Corrige les doublons et noms alternatifs
+    # 🔧 Normalisation colonnes
     if "sales_date" in df.columns:
         if "date" in df.columns:
-            # S’il y a les deux → on garde la colonne la plus récente, "sales_date"
             df.drop(columns=["date"], inplace=True)
         df.rename(columns={"sales_date": "date"}, inplace=True)
 
-    # Supprime tout doublon accidentel de colonne "date"
     if df.columns.tolist().count("date") > 1:
-        print("⚠️ Doublon détecté sur la colonne 'date' → suppression des doublons.")
+        print("⚠️ Doublon détecté sur la colonne 'date' → suppression.")
         df = df.loc[:, ~df.columns.duplicated()]
 
-    # Corrige aussi les noms de colonnes alternatifs
     rename_map = {"total_qty": "qty", "sales_qty": "qty"}
     df.rename(columns=rename_map, inplace=True)
 
-    # Vérifie colonnes minimales (et crée si absentes)
+    # Vérifie les colonnes nécessaires
     for col in ["date", "sku", "qty", "price"]:
         if col not in df.columns:
             print(f"⚠️ Colonne '{col}' absente → ajoutée par défaut.")
@@ -106,13 +103,12 @@ def forecast_sales(horizon: int = 7, dataset_path: str | None = None):
             else:
                 df[col] = "unknown"
 
-    # Convertir date et typage
     df["date"] = pd.to_datetime(df["date"], errors="coerce")
     df = df.dropna(subset=["date"]).copy()
     df["qty"] = pd.to_numeric(df["qty"], errors="coerce").fillna(0).astype(float)
     df["price"] = pd.to_numeric(df["price"], errors="coerce").fillna(0).astype(float)
 
-    # Ajouter features temporelles
+    # Features temporelles
     df["year"] = df["date"].dt.year
     df["month"] = df["date"].dt.month
     df["week"] = df["date"].dt.isocalendar().week.astype(int)
@@ -124,8 +120,8 @@ def forecast_sales(horizon: int = 7, dataset_path: str | None = None):
     # =========================================================
     # 🔹 Entraînement / Rechargement du modèle
     # =========================================================
-    required_features = ["year", "month", "week", "day_of_week", "is_weekend"]
-    X = df[required_features]
+    features = ["year", "month", "week", "day_of_week", "is_weekend"]
+    X = df[features]
     y = df["qty"]
 
     model = None
@@ -134,7 +130,7 @@ def forecast_sales(horizon: int = 7, dataset_path: str | None = None):
             model = joblib.load(MODEL_PATH)
             print(f"📦 Modèle XGBoost rechargé : {MODEL_PATH}")
         except Exception as e:
-            print(f"⚠️ Erreur de chargement modèle ({e}), réentraînement forcé.")
+            print(f"⚠️ Erreur chargement modèle ({e}), réentraînement forcé.")
 
     if model is None:
         print("🧠 Entraînement du modèle XGBoost...")
@@ -148,7 +144,7 @@ def forecast_sales(horizon: int = 7, dataset_path: str | None = None):
         )
         model.fit(X, y)
         joblib.dump(model, MODEL_PATH)
-        print(f"✅ Modèle sauvegardé dans {MODEL_PATH}")
+        print(f"✅ Modèle sauvegardé → {MODEL_PATH}")
 
     # =========================================================
     # 🔹 Génération des prévisions futures
@@ -184,6 +180,13 @@ def forecast_sales(horizon: int = 7, dataset_path: str | None = None):
             store_id=1,
             menu_item_id=1,
         )
+        # Supprimer le doublon avant d'insérer (idempotence)
+        db.execute(text("""
+        DELETE FROM sales_forecasts
+        WHERE date = CURDATE() AND store_id = 1 AND menu_item_id = 1
+        """))
+        db.commit()
+
         db.add(forecast_head)
         db.flush()
 
@@ -212,8 +215,48 @@ def forecast_sales(horizon: int = 7, dataset_path: str | None = None):
 
 
 # ============================================================
-# 🧪 Exécution directe
+# 🧹 Rafraîchissement des vues Dashboard
+# ============================================================
+def refresh_dashboard_views(db: Session | None = None) -> None:
+    """
+    Rafraîchit les vues SQL utilisées par le dashboard après chaque pipeline.
+    """
+    print("🔄 Rafraîchissement des vues SQL du dashboard...")
+    close_session = False
+    if db is None:
+        db = SessionLocal()
+        close_session = True
+
+    try:
+        views = [
+            "dashboard_forecast",
+            "dashboard_products_top5",
+            "dashboard_suppliers_top5",
+            "dashboard_sales_overview",
+        ]
+        for view in views:
+            try:
+                db.execute(text(f"REFRESH MATERIALIZED VIEW IF EXISTS {view}"))
+                print(f"   ✅ Vue rafraîchie : {view}")
+            except Exception:
+                # Pour MySQL, on drop/recreate
+                db.execute(text(f"DROP VIEW IF EXISTS {view}"))
+                db.execute(text(f"CREATE OR REPLACE VIEW {view} AS SELECT * FROM {view}_src"))
+                print(f"   🔁 Vue recréée : {view}")
+        db.commit()
+        print("✅ Rafraîchissement des vues terminé avec succès.")
+    except Exception as e:
+        db.rollback()
+        print(f"❌ Erreur lors du rafraîchissement des vues : {e}")
+    finally:
+        if close_session:
+            db.close()
+
+
+# ============================================================
+# 🧪 Exécution directe (test manuel)
 # ============================================================
 if __name__ == "__main__":
     preds = forecast_sales(horizon=3)
     print(f"\nPrévisions générées :\n{pd.DataFrame(preds)}")
+    refresh_dashboard_views()

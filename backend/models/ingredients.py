@@ -31,6 +31,7 @@ class Ingredient(Base):
         sa.UniqueConstraint("name", name="uq_ingredient_name"),
         sa.Index("ix_ingredient_name", "name"),
         sa.Index("ix_ingredient_supplier_id", "supplier_id"),
+        sa.Index("ix_ingredient_category", "category"),
         {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
     )
 
@@ -50,6 +51,13 @@ class Ingredient(Base):
         unique=True,
         index=True,
         comment="Nom de l’ingrédient (ex : Tomate Roma, Mozzarella, Saumon Label Rouge)",
+    )
+
+    category: Mapped[str | None] = mapped_column(
+        sa.String(100, collation="utf8mb4_unicode_ci"),
+        nullable=True,
+        server_default="Autre",
+        comment="Catégorie de l’ingrédient (Poisson, Légume, Céréale, Épice, etc.)",
     )
 
     unit: Mapped[str] = mapped_column(
@@ -151,6 +159,7 @@ class Ingredient(Base):
         return {
             "id": self.id,
             "name": self.name,
+            "category": self.category,
             "unit": self.unit,
             "quantity": self.quantity,
             "cost": self.cost,
@@ -168,6 +177,7 @@ class Ingredient(Base):
     # ============================================================
     def __repr__(self) -> str:
         return (
-            f"<Ingredient(id={self.id}, name='{self.name}', unit='{self.unit}', "
-            f"qty={self.quantity}, cost={self.cost}, supplier_id={self.supplier_id})>"
+            f"<Ingredient(id={self.id}, name='{self.name}', category='{self.category}', "
+            f"unit='{self.unit}', qty={self.quantity}, cost={self.cost}, "
+            f"supplier_id={self.supplier_id})>"
         )

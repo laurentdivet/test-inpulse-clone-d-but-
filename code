@@ -1,0 +1,63 @@
+"""Align pipeline_runs schema with ORM v1.0"""
+
+from alembic import op
+import sqlalchemy as sa
+
+
+# Révision Alembic
+revision = "c861b41ea832_align_pipeline_runs_schema_with_orm_v1_0"
+down_revision = None  # ou remplace par la dernière révision si déjà existante
+branch_labels = None
+depends_on = None
+
+
+def upgrade():
+    with op.batch_alter_table("pipeline_runs") as batch_op:
+        # Renommer les anciennes colonnes
+        batch_op.alter_column("type", new_column_name="run_type", existing_type=sa.String(100))
+        batch_op.alter_column("completed_at", new_column_name="ended_at", existing_type=sa.DateTime())
+
+        # Ajouter les nouvelles colonnes
+        batch_op.add_column(sa.Column("duration_seconds", sa.Integer()))
+        batch_op.add_column(sa.Column("log_file", sa.String(255)))
+        batch_op.add_column(sa.Column("log_messages", sa.Text()))
+        batch_op.add_column(sa.Column("attachments", sa.JSON()))
+        batch_op.add_column(sa.Column("dataset_path", sa.String(255)))
+        batch_op.add_column(sa.Column("model_path", sa.String(255)))
+        batch_op.add_column(sa.Column("predictions_path", sa.String(255)))
+        batch_op.add_column(sa.Column("note", sa.Text()))
+
+        # Ajuster la taille des colonnes existantes
+        batch_op.alter_column("status", type_=sa.String(50))
+        batch_op.alter_column("triggered_by", type_=sa.String(255))
+
+        # Ajouter les index manquants
+        batch_op.create_index("ix_pipelinerun_started_at", ["started_at"])
+        batch_op.create_index("ix_pipelinerun_type", ["run_type"])
+        batch_op.create_index("ix_pipelinerun_status", ["status"])
+
+
+def downgrade():
+    with op.batch_alter_table("pipeline_runs") as batch_op:
+        # Supprimer les index
+        batch_op.drop_index("ix_pipelinerun_started_at")
+        batch_op.drop_index("ix_pipelinerun_type")
+        batch_op.drop_index("ix_pipelinerun_status")
+
+        # Revenir aux anciens noms
+        batch_op.alter_column("run_type", new_column_name="type", existing_type=sa.String(100))
+        batch_op.alter_column("ended_at", new_column_name="completed_at", existing_type=sa.DateTime())
+
+        # Supprimer les nouvelles colonnes
+        batch_op.drop_column("duration_seconds")
+        batch_op.drop_column("log_file")
+        batch_op.drop_column("log_messages")
+        batch_op.drop_column("attachments")
+        batch_op.drop_column("dataset_path")
+        batch_op.drop_column("model_path")
+        batch_op.drop_column("predictions_path")
+        batch_op.drop_column("note")
+
+        # Revenir aux tailles d’origine
+        batch_op.alter_column("status", type_=sa.String(20))
+        batch_op.alter_column("triggered_by", type_=sa.String(100))

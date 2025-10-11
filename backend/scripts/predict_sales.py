@@ -9,7 +9,7 @@ Pipeline stable avec :
 ✅ Gestion des colonnes manquantes
 ✅ Vérification dataset complet
 ✅ Insertion SQL idempotente (optionnelle)
-✅ Interface compatible run_pipeline.py (model_path + dict de retour)
+✅ Interface compatible run_pipeline.py (insert_db + retour str)
 ==============================================================
 """
 
@@ -46,7 +46,7 @@ dotenv_root = os.path.join(PROJECT_ROOT, ".env")
 load_dotenv(dotenv_backend if os.path.exists(dotenv_backend) else dotenv_root)
 
 DEFAULT_HORIZON = int(os.getenv("FORECAST_HORIZON_DAYS", "3"))
-PREDICT_INSERT_DB = os.getenv("PREDICT_INSERT_DB", "false").lower() == "true"
+ENV_PREDICT_INSERT_DB = os.getenv("PREDICT_INSERT_DB", "false").lower() == "true"
 
 FEATURE_COLS = ["price", "weekday", "is_weekend", "month", "day"]
 
@@ -72,14 +72,13 @@ except Exception as e:
 def load_model(model_path: Optional[str] = None) -> xgb.XGBRegressor:
     """
     Charge un modèle XGBoost depuis un .json (format Booster/XGBRegressor).
-    Si model_path est None, on prend xgb_model_latest.json.
+    Si model_path est None, prend xgb_model_latest.json.
     """
     path = model_path or os.path.join(MODEL_DIR, "xgb_model_latest.json")
     path = os.path.abspath(path)
     if not os.path.exists(path):
         raise FileNotFoundError(f"❌ Modèle introuvable : {path}")
 
-    # On utilise XGBRegressor() pour être homogène avec l'entraînement
     model = xgb.XGBRegressor()
     model.load_model(path)
     print(f"✅ Modèle chargé depuis : {path}")
@@ -87,7 +86,7 @@ def load_model(model_path: Optional[str] = None) -> xgb.XGBRegressor:
 
 
 # ============================================================
-# 📊 Chargement du dataset (chemin absolu obligatoire)
+# 📊 Chargement du dataset le plus récent
 # ============================================================
 def load_dataset() -> pd.DataFrame:
     """Charge le dataset le plus récent depuis backend/exports."""
@@ -177,8 +176,7 @@ def generate_future(df_hist: pd.DataFrame, horizon: int) -> pd.DataFrame:
 
 def predict_with_model(model: xgb.XGBRegressor, df_feat: pd.DataFrame) -> pd.DataFrame:
     X = df_feat[FEATURE_COLS]
-    # clamp à >= 0
-    preds = np.maximum(0, model.predict(X))
+    preds = np.maximum(0, model.predict(X))  # clamp >= 0
     out = df_feat.copy()
     out["predicted_sales"] = preds.astype(float)
     out["date"] = pd.to_datetime(out["date"]).dt.strftime("%Y-%m-%d")
@@ -268,12 +266,17 @@ def push_to_db(csv_path: str, horizon: int) -> Dict[str, Any]:
 # ============================================================
 # 🚀 Main (API pour run_pipeline.py)
 # ============================================================
-def main(horizon: Optional[int] = None, model_path: Optional[str] = None) -> Dict[str, Any]:
+def main(
+    insert_db: Optional[bool] = None,
+    horizon: Optional[int] = None,
+    model_path: Optional[str] = None,
+) -> str:
     """
-    Exécute la prédiction.
-    Compatible avec run_pipeline.py : accepte 'model_path' et renvoie un dict.
+    Exécute la prédiction et retourne le chemin du CSV généré.
+    Compatible avec run_pipeline.py : accepte 'insert_db' (bool), 'horizon', 'model_path'.
     """
     hz = int(horizon or DEFAULT_HORIZON)
+    do_insert = ENV_PREDICT_INSERT_DB if insert_db is None else bool(insert_db)
 
     model = load_model(model_path=model_path)
     df_hist = load_dataset()
@@ -283,12 +286,11 @@ def main(horizon: Optional[int] = None, model_path: Optional[str] = None) -> Dic
 
     csv_path = save_predictions(df_pred)
 
-    upsert_summary: Dict[str, Any] = {}
-    if PREDICT_INSERT_DB:
-        upsert_summary = push_to_db(csv_path, hz)
+    if do_insert:
+        push_to_db(csv_path, hz)
 
     print(f"🏁 Prédictions terminées avec succès ({len(df_pred)} lignes).")
-    return {"csv_path": csv_path, "upsert_summary": upsert_summary}
+    return csv_path
 
 
 # ============================================================
@@ -298,7 +300,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--horizon", type=int, default=None, help="Horizon en jours (défaut depuis .env)")
     parser.add_argument("--model_path", type=str, default=None, help="Chemin vers le modèle .json")
+    parser.add_argument("--insert_db", type=str, default=None, help="true/false (priorité sur .env)")
     args = parser.parse_args()
-    res = main(horizon=args.horizon, model_path=args.model_path)
-    # petit echo utile en CLI
-    print(f"👉 Sortie: {res}")
+
+    insert_flag: Optional[bool]
+    if args.insert_db is None:
+        insert_flag = None
+    else:
+        insert_flag = args.insert_db.strip().lower() in ("1", "true", "yes", "y")
+
+    out_path = main(insert_db=insert_flag, horizon=args.horizon, model_path=args.model_path)
+    print(f"👉 Sortie CSV : {out_path}")

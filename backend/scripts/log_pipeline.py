@@ -60,11 +60,11 @@ except Exception as e:
     sys.exit(1)
 
 # ============================================================
-# 🧠 FONCTIONS INTERNES
+# 🧠 Fonctions principales
 # ============================================================
 
 def start_run(db: Session, run_type: str, triggered_by: str) -> PipelineRun:
-    """Crée un nouveau pipeline_run avec statut 'running'."""
+    """Crée un nouveau PipelineRun avec statut 'running'."""
     try:
         run = PipelineRun(
             run_type=run_type.lower(),
@@ -76,16 +76,16 @@ def start_run(db: Session, run_type: str, triggered_by: str) -> PipelineRun:
         db.add(run)
         db.commit()
         db.refresh(run)
-        print(f"🆕 Nouveau pipeline_run créé (ID={run.id}, type={run_type})")
+        print(f"🆕 Nouveau PipelineRun créé (ID={run.id}, type={run_type})")
         return run
     except SQLAlchemyError as e:
         db.rollback()
-        print(f"💥 Erreur lors de la création du pipeline_run : {e}")
+        print(f"💥 Erreur lors de la création du PipelineRun : {e}")
         raise
 
 
 def log_run(db: Session, run_id: int, message: str) -> None:
-    """Ajoute une ligne de log dans le champ log_messages."""
+    """Ajoute une ligne de log dans log_messages."""
     try:
         run = db.get(PipelineRun, run_id)
         if not run:
@@ -98,10 +98,16 @@ def log_run(db: Session, run_id: int, message: str) -> None:
         db.commit()
     except SQLAlchemyError as e:
         db.rollback()
-        print(f"💥 Erreur lors du log du pipeline_run {run_id} : {e}")
+        print(f"💥 Erreur lors du log du PipelineRun {run_id} : {e}")
 
 
-def end_run(db: Session, run_id: int, success: bool, duration: float | None = None, message: str | None = None) -> None:
+def end_run(
+    db: Session,
+    run_id: int,
+    success: bool,
+    duration: float | None = None,
+    message: str | None = None,
+) -> None:
     """Marque la fin du run et met à jour son statut."""
     try:
         run = db.get(PipelineRun, run_id)
@@ -110,7 +116,7 @@ def end_run(db: Session, run_id: int, success: bool, duration: float | None = No
             return
         run.status = "success" if success else "failed"
         run.ended_at = datetime.now(timezone.utc)
-        if duration:
+        if duration is not None:
             run.duration_seconds = duration
         if message:
             ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
@@ -123,7 +129,7 @@ def end_run(db: Session, run_id: int, success: bool, duration: float | None = No
 
 
 def attach_logfile(db: Session, run_id: int, filepath: str) -> None:
-    """Attache un fichier (audit, log, export) au pipeline_run."""
+    """Attache un fichier (audit, log, export) au PipelineRun."""
     try:
         run = db.get(PipelineRun, run_id)
         if not run:
@@ -140,8 +146,9 @@ def attach_logfile(db: Session, run_id: int, filepath: str) -> None:
         db.rollback()
         print(f"💥 Erreur d’attachement : {e}")
 
+
 # ============================================================
-# 🧾 FONCTION CLI — Appelée par run_incremental.sh
+# 🧾 Fonction CLI — appelée par run_incremental.sh
 # ============================================================
 
 def log_pipeline(run_type: str, status: str, started_at: str, finished_at: str, log_file: str) -> None:
@@ -168,12 +175,11 @@ def log_pipeline(run_type: str, status: str, started_at: str, finished_at: str, 
             status=normalized_status,
             triggered_by=triggered_by,
             started_at=start_dt,
-            ended_at=end_dt,   # ✅ correspond à la colonne correcte
+            ended_at=end_dt,
             duration_seconds=duration,
             log_file=os.path.abspath(log_file),
             log_messages=f"[{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')}] Log pipeline CLI inséré.",
         )
-
         db.add(record)
         db.commit()
         db.refresh(record)
@@ -182,14 +188,14 @@ def log_pipeline(run_type: str, status: str, started_at: str, finished_at: str, 
     except Exception as e:
         db.rollback()
         print(f"💥 Erreur lors de l’insertion du run : {e}")
-        raise  # ✅ permet à Pytest de détecter l'erreur
+        raise
     finally:
         db.close()
+
 
 # ============================================================
 # 🚀 Entrée CLI directe
 # ============================================================
-
 if __name__ == "__main__":
     if len(sys.argv) == 6:
         run_type, status, started_at, finished_at, log_file = [x.strip() for x in sys.argv[1:6]]

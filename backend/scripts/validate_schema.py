@@ -17,11 +17,14 @@ Usage :
 
 import os
 import sys
+import re
 import json
 import argparse
 import importlib
 import pkgutil
 from datetime import datetime
+from typing import Tuple, List, Dict
+
 from sqlalchemy import inspect, Table
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -92,10 +95,69 @@ else:
     BOLD = "\033[1m"
 
 # ============================================================
+# 🧠 Normalisation / tolérances de types (spécifique MySQL)
+# ============================================================
+_type_varchar_re = re.compile(r"^varchar\((\d+)\)", re.I)
+_type_tinyint_re = re.compile(r"^tinyint(?:\((\d+)\))?$", re.I)
+
+
+def _strip_collation(db_type_str: str) -> str:
+    """Retire la partie 'COLLATE ...' éventuellement incluse dans la représentation."""
+    return re.split(r"\s+collate\s+", db_type_str, flags=re.I)[0].strip()
+
+
+def _normalize_type_name(t: str) -> str:
+    """Met en forme un nom de type pour comparaison robuste."""
+    return _strip_collation(t).strip().replace('"', "").replace("'", "").lower()
+
+
+def _varchar_len(t: str) -> int | None:
+    m = _type_varchar_re.match(t)
+    return int(m.group(1)) if m else None
+
+
+def _is_tinyint_one(t: str) -> bool:
+    m = _type_tinyint_re.match(t)
+    if not m:
+        return False
+    size = m.group(1)
+    return (size is None) or (size and int(size) == 1)
+
+
+def types_equivalent(orm_type: str, db_type: str) -> bool:
+    """
+    Détermine si deux représentations de type sont logiquement équivalentes
+    selon les règles MySQL / SQLAlchemy de ce projet.
+    """
+    o = _normalize_type_name(orm_type)
+    d = _normalize_type_name(db_type)
+
+    # 1) BOOLEAN ≡ TINYINT(1)
+    if (o == "boolean" and _is_tinyint_one(d)) or (d == "boolean" and _is_tinyint_one(o)):
+        return True
+
+    # 2) VARCHAR(n) vs VARCHAR(n) (ignorer la collation)
+    if o.startswith("varchar(") and d.startswith("varchar("):
+        return _varchar_len(o) == _varchar_len(d)
+
+    # 3) TEXT vs TEXT-like (on reste strict : 'text' == 'text')
+    if o == d:
+        return True
+
+    # 4) DATETIME vs DATETIME (parfois 'datetime' vs 'datetime()' → déjà normalisé)
+    # (règle générique couverte par o == d)
+
+    # 5) Optionnel : ENUM vs VARCHAR(n) — on peut être strict, ou tolérant.
+    # Ici on reste strict par défaut (si nécessaire, ajouter une règle).
+
+    return False
+
+
+# ============================================================
 # 🧩 Fonctions de comparaison
 # ============================================================
-def compare_columns(table_name, insp, model_table):
-    """Compare les colonnes ORM ↔ DB."""
+def compare_columns(table_name, insp, model_table) -> Tuple[List[str], List[str], List[Tuple[str, str, str]]]:
+    """Compare les colonnes ORM ↔ DB (avec tolérances)."""
     try:
         db_columns = {col["name"]: col for col in insp.get_columns(table_name)}
     except SQLAlchemyError as e:
@@ -112,14 +174,16 @@ def compare_columns(table_name, insp, model_table):
         if name in db_columns:
             db_type = str(db_columns[name]["type"])
             orm_type = str(col.type)
-            if db_type != orm_type:
+
+            # Tolérance : si types "équivalents", on ne les remonte pas comme divergents.
+            if not types_equivalent(orm_type, db_type):
                 type_differences.append((name, orm_type, db_type))
 
     return missing_in_db, extra_in_db, type_differences
 
 
-def compare_indexes(table_name, insp, model_table):
-    """Compare les index ORM ↔ DB."""
+def compare_indexes(table_name, insp, model_table) -> Tuple[List[str], List[str]]:
+    """Compare les index ORM ↔ DB (noms et présence)."""
     try:
         db_indexes = {idx["name"]: idx for idx in insp.get_indexes(table_name)}
     except SQLAlchemyError as e:
@@ -127,13 +191,14 @@ def compare_indexes(table_name, insp, model_table):
         return [], []
 
     model_indexes = {
-        idx.name or f"idx_{'_'.join(col.name for col in idx.columns)}": idx
+        (idx.name or f"idx_{'_'.join(col.name for col in idx.columns)}"): idx
         for idx in model_table.indexes
     }
 
     extra_in_db = [i for i in db_indexes if i not in model_indexes]
     missing_in_db = [i for i in model_indexes if i not in db_indexes]
     return missing_in_db, extra_in_db
+
 
 # ============================================================
 # 🚀 Fonction principale
@@ -143,16 +208,19 @@ def main(export_json: bool = False):
     db_tables = set(insp.get_table_names())
     model_tables = set(Base.metadata.tables.keys())
 
+    # Ignorer la table système Alembic dans le delta "supplémentaires"
+    IGNORED_EXTRA = {"alembic_version"}
+    effective_extra = (db_tables - model_tables) - IGNORED_EXTRA
+
     print(f"\n{BOLD}{CYAN}🧠 Vérification du schéma SQLAlchemy ↔ MySQL{RESET}")
     print("=" * 75)
 
     missing_in_db = model_tables - db_tables
-    extra_in_db = db_tables - model_tables
 
     total_tables = len(model_tables)
     conformes = 0
     divergentes = 0
-    results = {}
+    results: Dict[str, dict] = {}
 
     # --- Comparaison structurelle globale ---
     if missing_in_db:
@@ -160,8 +228,8 @@ def main(export_json: bool = False):
     else:
         print(f"{GREEN}✅ Toutes les tables ORM sont présentes en base.{RESET}")
 
-    if extra_in_db:
-        print(f"{YELLOW}⚠️ Tables supplémentaires en base :{RESET} {', '.join(sorted(extra_in_db))}")
+    if effective_extra:
+        print(f"{YELLOW}⚠️ Tables supplémentaires en base :{RESET} {', '.join(sorted(effective_extra))}")
 
     print(f"\n{BOLD}🔍 Détails des colonnes et index :{RESET}")
     print("-" * 75)
@@ -211,10 +279,10 @@ def main(export_json: bool = False):
     print(f"{GREEN}✅ Tables conformes : {conformes}/{total_tables}{RESET}")
     print(f"{YELLOW}⚠️ Tables divergentes : {divergentes}{RESET}")
     print(f"{RED}❌ Tables manquantes : {len(missing_in_db)}{RESET}")
-    print(f"{YELLOW}🧩 Tables supplémentaires : {len(extra_in_db)}{RESET}")
+    print(f"{YELLOW}🧩 Tables supplémentaires : {len(effective_extra)}{RESET}")
 
     health_score = round((conformes / total_tables) * 100, 1) if total_tables else 0
-    color = GREEN if health_score > 95 else YELLOW if health_score > 75 else RED
+    color = GREEN if health_score >= 99.9 else YELLOW if health_score > 75 else RED
     print(f"\n{BOLD}{color}💡 SCORE GLOBAL DE COHÉRENCE : {health_score}%{RESET}")
     print("=" * 75)
     print("🏁 Vérification terminée.\n")
@@ -237,7 +305,7 @@ def main(export_json: bool = False):
                             "conformes": conformes,
                             "divergentes": divergentes,
                             "missing": sorted(list(missing_in_db)),
-                            "extra": sorted(list(extra_in_db)),
+                            "extra": sorted(list(effective_extra)),
                         },
                         "details": results,
                     },

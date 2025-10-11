@@ -47,8 +47,8 @@ scikit-learn==1.5.2          # 🔍 requis par XGBoost & pipeline ML
 # === Autres outils utiles ===
 requests==2.32.3
 tqdm==4.66.5
-
-
+reportlab==4.2.5
+dash-bootstrap-components==1.6.0
 # ==========================================================
 # 💡 Notes :
 # - Si tu utilises une autre version de Python (< 3.12),
