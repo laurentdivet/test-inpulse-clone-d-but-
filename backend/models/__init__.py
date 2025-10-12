@@ -39,8 +39,9 @@ from backend.models.sales import Sale
 # --- Prévisions de ventes ---
 try:
     from backend.models.sales_forecast import SalesForecast
-    from backend.models.forecast_detail import ForecastDetail
-except ImportError:
+    from backend.models.forecast_detail import ForecastDetail  # ✅ nom singulier, cohérent avec fichier
+except ImportError as e:
+    print(f"⚠️  Import partiel des modèles de prévision : {e}")
     SalesForecast = None
     ForecastDetail = None
 
@@ -65,6 +66,7 @@ from backend.models.weather_data import WeatherData
 # ============================================================
 
 __all__ = [
+    # Base
     "Base",
     # Utilisateurs & pipeline
     "User",

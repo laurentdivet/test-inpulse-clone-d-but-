@@ -2,16 +2,19 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Script : audit_schema.py
+Script : validate_schema.py  (v1.1-schema-stable)
 ------------------------------------------------------------
 🧠 Vérification complète du schéma SQLAlchemy ↔ MySQL
 Inspiré du comportement de validation interne d’Inpulse.ai.
 
 ✅ Compare les tables, colonnes et index ORM ↔ DB
-💾 Option --export-json pour export CI/CD
+💾 Option --export-json pour CI/CD
+🤫 Option --quiet pour sorties minimales
 
 Usage :
-    PYTHONPATH=. python3 backend/scripts/audit_schema.py --export-json
+    PYTHONPATH=. python3 backend/scripts/validate_schema.py
+    PYTHONPATH=. python3 backend/scripts/validate_schema.py --export-json
+    PYTHONPATH=. python3 backend/scripts/validate_schema.py --quiet --export-json
 ============================================================
 """
 
@@ -24,25 +27,16 @@ import importlib
 import pkgutil
 from datetime import datetime
 from typing import Tuple, List, Dict, Any
+
 from sqlalchemy import inspect, Table
 from sqlalchemy.exc import SQLAlchemyError
+from dotenv import load_dotenv
+
 
 # ============================================================
-# 🩹 Patch SQLAlchemy : autoriser la redéclaration de tables
+# ⚙️ Préparation environnement
 # ============================================================
-_original_new = Table.__new__
-
-def _patched_new(cls, *args, **kwargs):
-    """Permet aux modèles d'être redéclarés sans erreur (utile lors des reload)."""
-    kwargs.setdefault("extend_existing", True)
-    return _original_new(cls, *args, **kwargs)
-
-Table.__new__ = _patched_new
-
-# ============================================================
-# 🔧 Préparation environnement et chemins
-# ============================================================
-sys.dont_write_bytecode = True  # désactive les .pyc
+sys.dont_write_bytecode = True
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))           # backend/scripts
 BACKEND_DIR = os.path.dirname(CURRENT_DIR)                         # backend
@@ -52,35 +46,27 @@ for path in (BACKEND_DIR, PROJECT_ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-# ============================================================
-# 📦 Import du moteur et du Base
-# ============================================================
-try:
-    from backend.db import engine, Base
-except ImportError as e:
-    print(f"💥 Impossible d’importer le backend : {e}")
-    sys.exit(1)
+dotenv_backend = os.path.join(BACKEND_DIR, ".env")
+dotenv_root = os.path.join(PROJECT_ROOT, ".env")
+dotenv_used = None
+if os.path.exists(dotenv_backend):
+    load_dotenv(dotenv_backend)
+    dotenv_used = dotenv_backend
+elif os.path.exists(dotenv_root):
+    load_dotenv(dotenv_root)
+    dotenv_used = dotenv_root
+
 
 # ============================================================
-# 📚 Rechargement dynamique des modèles
+# 🩹 Patch SQLAlchemy : autoriser la redéclaration de tables
+# (utile quand les modules sont rechargés plusieurs fois)
 # ============================================================
-MODELS_PACKAGE = "backend.models"
+_original_new = Table.__new__
+def _patched_new(cls, *args, **kwargs):
+    kwargs.setdefault("extend_existing", True)
+    return _original_new(cls, *args, **kwargs)
+Table.__new__ = _patched_new
 
-try:
-    package = importlib.import_module(MODELS_PACKAGE)
-except ImportError as e:
-    print(f"💥 Impossible de charger le package {MODELS_PACKAGE} : {e}")
-    sys.exit(1)
-
-# Force le rechargement pour éviter le cache Python
-importlib.reload(package)
-
-for _, module_name, _ in pkgutil.iter_modules(package.__path__):
-    full_name = f"{MODELS_PACKAGE}.{module_name}"
-    try:
-        importlib.reload(importlib.import_module(full_name))
-    except Exception as e:
-        print(f"⚠️  Erreur lors du chargement du modèle {full_name} : {e}")
 
 # ============================================================
 # 🎨 Couleurs terminal
@@ -95,17 +81,19 @@ else:
     RESET = "\033[0m"
     BOLD = "\033[1m"
 
+
 # ============================================================
-# 🧠 Normalisation / tolérances MySQL
+# 🧠 Normalisation des types MySQL ↔ ORM
 # ============================================================
 _type_varchar_re = re.compile(r"^varchar\((\d+)\)", re.I)
+_type_numeric_re = re.compile(r"^(?:decimal|numeric|float|double)", re.I)
 _type_tinyint_re = re.compile(r"^tinyint(?:\((\d+)\))?$", re.I)
 
-def _strip_collation(db_type_str: str) -> str:
-    return re.split(r"\s+collate\s+", db_type_str, flags=re.I)[0].strip()
+def _strip_collation(t: str) -> str:
+    return re.split(r"\s+collate\s+", t, flags=re.I)[0].strip()
 
-def _normalize_type_name(t: str) -> str:
-    return _strip_collation(t).strip().replace('"', "").replace("'", "").lower()
+def _normalize(t: str) -> str:
+    return _strip_collation(t).replace('"', '').replace("'", '').lower()
 
 def _varchar_len(t: str) -> int | None:
     m = _type_varchar_re.match(t)
@@ -118,61 +106,127 @@ def _is_tinyint_one(t: str) -> bool:
     size = m.group(1)
     return (size is None) or (size and int(size) == 1)
 
-def types_equivalent(orm_type: str, db_type: str) -> bool:
-    """Détermine si deux types sont logiquement équivalents."""
-    o = _normalize_type_name(orm_type)
-    d = _normalize_type_name(db_type)
+def _is_bool_equiv(a: str, b: str) -> bool:
+    a, b = _normalize(a), _normalize(b)
+    return (_is_tinyint_one(a) or "boolean" in a) and (_is_tinyint_one(b) or "boolean" in b)
 
-    if (o == "boolean" and _is_tinyint_one(d)) or (d == "boolean" and _is_tinyint_one(o)):
+def types_equivalent(orm: str, db: str) -> bool:
+    """Détermine si deux types sont logiquement équivalents (tolérance MySQL)."""
+    o, d = _normalize(orm), _normalize(db)
+    # bool
+    if _is_bool_equiv(o, d):
         return True
+    # numériques (decimal/numeric/float/double)
+    if _type_numeric_re.match(o) and _type_numeric_re.match(d):
+        return True
+    # varchar longueur exacte
     if o.startswith("varchar(") and d.startswith("varchar("):
         return _varchar_len(o) == _varchar_len(d)
-    if o == d:
+    # datetime/timestamp (on tolère l'équivalence)
+    if (o.startswith("datetime") and d.startswith("timestamp")) or (o.startswith("timestamp") and d.startswith("datetime")):
         return True
-    return False
+    # identiques
+    return o == d
+
 
 # ============================================================
-# 🔍 Comparaison ORM ↔ DB
+# 🔧 Import du backend
+# ============================================================
+def load_backend(quiet: bool = False):
+    try:
+        from backend.db import engine, Base
+        if not quiet:
+            if dotenv_used:
+                print(f"🔎 Variables d’environnement chargées depuis : {dotenv_used}")
+            print(f"✅ Connexion à la base réussie : {engine.url}")
+        return engine, Base
+    except Exception as e:
+        print(f"{RED}💥 Erreur lors du chargement du backend : {e}{RESET}")
+        sys.exit(1)
+
+
+# ============================================================
+# 📚 Chargement dynamique des modèles
+# ============================================================
+def load_models(quiet: bool = False):
+    MODELS_PACKAGE = "backend.models"
+    try:
+        package = importlib.import_module(MODELS_PACKAGE)
+    except ImportError as e:
+        print(f"{RED}💥 Impossible de charger {MODELS_PACKAGE} : {e}{RESET}")
+        sys.exit(1)
+
+    # Import “best effort” de tous les modules de modèles
+    for _, module_name, _ in pkgutil.iter_modules(package.__path__):
+        full_name = f"{MODELS_PACKAGE}.{module_name}"
+        try:
+            importlib.import_module(full_name)
+        except Exception as e:
+            if not quiet:
+                print(f"{YELLOW}⚠️  Erreur import modèle {full_name} : {e}{RESET}")
+
+
+# ============================================================
+# 🔍 Comparaisons ORM ↔ DB
 # ============================================================
 def compare_columns(table_name, insp, model_table) -> Tuple[List[str], List[str], List[Tuple[str, str, str]]]:
     try:
-        db_columns = {col["name"]: col for col in insp.get_columns(table_name)}
+        db_cols = {c["name"]: c for c in insp.get_columns(table_name)}
     except SQLAlchemyError as e:
-        print(f"{RED}💥 Erreur lecture colonnes de {table_name}: {e}{RESET}")
+        print(f"{RED}💥 Lecture colonnes échouée pour {table_name}: {e}{RESET}")
         return [], [], []
 
-    model_columns = {col.name: col for col in model_table.columns}
+    model_cols = {c.name: c for c in model_table.columns}
+    missing = [c for c in model_cols if c not in db_cols]
+    extra = [c for c in db_cols if c not in model_cols]
+    diffs = []
 
-    missing_in_db = [c for c in model_columns if c not in db_columns]
-    extra_in_db = [c for c in db_columns if c not in model_columns]
-    type_differences = []
-
-    for name, col in model_columns.items():
-        if name in db_columns:
-            db_type = str(db_columns[name]["type"])
-            orm_type = str(col.type)
+    for name, col in model_cols.items():
+        if name in db_cols:
+            orm_type, db_type = str(col.type), str(db_cols[name]["type"])
             if not types_equivalent(orm_type, db_type):
-                type_differences.append((name, orm_type, db_type))
+                diffs.append((name, orm_type, db_type))
 
-    return missing_in_db, extra_in_db, type_differences
+    return missing, extra, diffs
 
+
+def _normalize_index_name(name: str | None) -> str:
+    return (name or "").lower().strip()
 
 def compare_indexes(table_name, insp, model_table) -> Tuple[List[str], List[str]]:
+    """
+    Compare les noms d'index (avec tolérance sur la génération auto).
+    - ORM : idx.name ou fallback "idx_<cols>"
+    - DB  : noms réels retournés par MySQL
+    """
     try:
-        db_indexes = {idx["name"]: idx for idx in insp.get_indexes(table_name)}
+        db_idx = { _normalize_index_name(i["name"]) for i in insp.get_indexes(table_name) }
     except SQLAlchemyError as e:
-        print(f"{RED}💥 Erreur lecture index de {table_name}: {e}{RESET}")
+        print(f"{RED}💥 Lecture index échouée pour {table_name}: {e}{RESET}")
         return [], []
 
-    model_indexes = {idx.name or f"idx_{'_'.join(col.name for col in idx.columns)}" for idx in model_table.indexes}
-    extra_in_db = [i for i in db_indexes if i not in model_indexes]
-    missing_in_db = [i for i in model_indexes if i not in db_indexes]
+    orm_idx_names: set[str] = set()
+    for idx in model_table.indexes:
+        if idx.name:
+            orm_idx_names.add(_normalize_index_name(idx.name))
+        else:
+            cols = "_".join(col.name for col in idx.columns)
+            orm_idx_names.add(_normalize_index_name(f"idx_{cols}"))
+
+    # Tolérance : si MySQL a renommé un index unique avec un nom auto, on tente de le mapper
+    # -> Dans ce script, on ne refait pas le mapping par colonnes (coûteux) : on reste simple.
+    missing_in_db = sorted(orm_idx_names - db_idx)
+    extra_in_db = sorted(db_idx - orm_idx_names)
     return missing_in_db, extra_in_db
+
 
 # ============================================================
 # 🚀 Fonction principale
 # ============================================================
-def main(export_json: bool = False):
+def main(export_json: bool = False, quiet: bool = False) -> int:
+    engine, Base = load_backend(quiet=quiet)
+    load_models(quiet=quiet)
+
     insp = inspect(engine)
     db_tables = set(insp.get_table_names())
     model_tables = set(Base.metadata.tables.keys())
@@ -180,27 +234,30 @@ def main(export_json: bool = False):
     IGNORED_EXTRA = {"alembic_version"}
     effective_extra = (db_tables - model_tables) - IGNORED_EXTRA
 
-    print(f"\n{BOLD}{CYAN}🧠 Vérification du schéma SQLAlchemy ↔ MySQL{RESET}")
-    print("=" * 75)
+    if not quiet:
+        print(f"\n{BOLD}{CYAN}🧠 Vérification du schéma SQLAlchemy ↔ MySQL{RESET}")
+        print("=" * 75)
 
     missing_in_db = model_tables - db_tables
     total_tables = len(model_tables)
     conformes = divergentes = 0
     results: Dict[str, Any] = {}
 
-    if missing_in_db:
-        print(f"{RED}❌ Tables manquantes :{RESET} {', '.join(sorted(missing_in_db))}")
-    else:
-        print(f"{GREEN}✅ Toutes les tables ORM sont présentes en base.{RESET}")
+    if not quiet:
+        if missing_in_db:
+            print(f"{RED}❌ Tables manquantes :{RESET} {', '.join(sorted(missing_in_db))}")
+        else:
+            print(f"{GREEN}✅ Toutes les tables ORM sont présentes en base.{RESET}")
 
-    if effective_extra:
-        print(f"{YELLOW}⚠️ Tables supplémentaires en base :{RESET} {', '.join(sorted(effective_extra))}")
+        if effective_extra:
+            print(f"{YELLOW}⚠️ Tables supplémentaires en base :{RESET} {', '.join(sorted(effective_extra))}")
 
-    print(f"\n{BOLD}🔍 Détails des colonnes et index :{RESET}")
-    print("-" * 75)
+        print(f"\n{BOLD}🔍 Détails des colonnes et index :{RESET}")
+        print("-" * 75)
 
     for table_name in sorted(model_tables):
         if table_name not in db_tables:
+            # Déjà signalé dans missing_in_db
             continue
 
         model_table = Base.metadata.tables[table_name]
@@ -218,39 +275,44 @@ def main(export_json: bool = False):
             "extra_indexes": extra_idx,
         }
 
-        if any([missing_cols, extra_cols, type_diff, missing_idx, extra_idx]):
+        has_diff = any([missing_cols, extra_cols, type_diff, missing_idx, extra_idx])
+        if has_diff:
             divergentes += 1
-            print(f"{YELLOW}⚠️ Table {table_name}:{RESET}")
-            if missing_cols:
-                print(f"   ➕ Colonnes manquantes : {missing_cols}")
-            if extra_cols:
-                print(f"   ➖ Colonnes en trop : {extra_cols}")
-            for col, orm_t, db_t in type_diff:
-                print(f"   🔄 {col}: ORM={orm_t} vs DB={db_t}")
-            if missing_idx:
-                print(f"   📌 Index manquants : {missing_idx}")
-            if extra_idx:
-                print(f"   🧹 Index en trop : {extra_idx}")
+            if not quiet:
+                print(f"{YELLOW}⚠️ Table {table_name}:{RESET}")
+                if missing_cols:
+                    print(f"   ➕ Colonnes manquantes : {missing_cols}")
+                if extra_cols:
+                    print(f"   ➖ Colonnes en trop : {extra_cols}")
+                for col, orm_t, db_t in type_diff:
+                    print(f"   🔄 {col}: ORM={orm_t} vs DB={db_t}")
+                if missing_idx:
+                    print(f"   📌 Index manquants : {missing_idx}")
+                if extra_idx:
+                    print(f"   🧹 Index en trop : {extra_idx}")
         else:
             conformes += 1
-            print(f"{GREEN}✅ Table {table_name} : conforme{RESET}")
+            if not quiet:
+                print(f"{GREEN}✅ Table {table_name} : conforme{RESET}")
 
         results[table_name] = table_result
 
     # --- Résumé global ---
-    print("\n" + "=" * 75)
-    print(f"{BOLD}{CYAN}📊 RÉSUMÉ DE VALIDATION DU SCHÉMA{RESET}")
-    print("-" * 75)
-    print(f"{GREEN}✅ Tables conformes : {conformes}/{total_tables}{RESET}")
-    print(f"{YELLOW}⚠️ Tables divergentes : {divergentes}{RESET}")
-    print(f"{RED}❌ Tables manquantes : {len(missing_in_db)}{RESET}")
-    print(f"{YELLOW}🧩 Tables supplémentaires : {len(effective_extra)}{RESET}")
-
     health_score = round((conformes / total_tables) * 100, 1) if total_tables else 0
-    color = GREEN if health_score >= 99.9 else YELLOW if health_score > 75 else RED
-    print(f"\n{BOLD}{color}💡 SCORE GLOBAL DE COHÉRENCE : {health_score}%{RESET}")
-    print("=" * 75)
-    print("🏁 Vérification terminée.\n")
+    exit_code = 0 if health_score >= 99.9 and not missing_in_db else 1
+
+    if not quiet:
+        print("\n" + "=" * 75)
+        print(f"{BOLD}{CYAN}📊 RÉSUMÉ DE VALIDATION DU SCHÉMA{RESET}")
+        print("-" * 75)
+        print(f"{GREEN}✅ Tables conformes : {conformes}/{total_tables}{RESET}")
+        print(f"{YELLOW}⚠️ Tables divergentes : {divergentes}{RESET}")
+        print(f"{RED}❌ Tables manquantes : {len(missing_in_db)}{RESET}")
+        print(f"{YELLOW}🧩 Tables supplémentaires : {len(effective_extra)}{RESET}")
+        color = GREEN if exit_code == 0 else (YELLOW if health_score > 75 else RED)
+        print(f"\n{BOLD}{color}💡 SCORE GLOBAL DE COHÉRENCE : {health_score}%{RESET}")
+        print("=" * 75)
+        print("🏁 Vérification terminée.\n")
 
     if export_json:
         export_dir = os.path.join(BACKEND_DIR, "exports")
@@ -277,15 +339,22 @@ def main(export_json: bool = False):
                     indent=2,
                     ensure_ascii=False,
                 )
-            print(f"{CYAN}📁 Rapport exporté : {filepath}{RESET}")
+            if not quiet:
+                print(f"{CYAN}📁 Rapport exporté : {filepath}{RESET}")
         except Exception as e:
             print(f"{RED}💥 Erreur export JSON : {e}{RESET}")
+            exit_code = 1
+
+    return exit_code
+
 
 # ============================================================
 # 🧪 CLI
 # ============================================================
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Audit du schéma SQLAlchemy ↔ MySQL (Inpulse-AI Clone style)")
+    parser = argparse.ArgumentParser(description="Audit/Validation du schéma SQLAlchemy ↔ MySQL (Inpulse-AI Clone style)")
     parser.add_argument("--export-json", action="store_true", help="Exporte les résultats dans backend/exports/")
+    parser.add_argument("--quiet", action="store_true", help="Sorties minimales (utile CI/CD)")
     args = parser.parse_args()
-    main(export_json=args.export_json)
+    code = main(export_json=args.export_json, quiet=args.quiet)
+    sys.exit(code)

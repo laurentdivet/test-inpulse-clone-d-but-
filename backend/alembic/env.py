@@ -1,17 +1,31 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+============================================================
+🧩 Alembic ENV — Version stable (v1.1-schema-stable)
+------------------------------------------------------------
+Configure le contexte Alembic pour exécuter les migrations
+dans le projet Inpulse-AI Clone :
+- charge les variables d'environnement (.env)
+- importe la base et les modèles ORM
+- exécute les migrations online/offline
+============================================================
+"""
+
 import os
 import sys
 from logging.config import fileConfig
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import pool
 from alembic import context
+from dotenv import load_dotenv
 
 # ============================================================
 # 📦 Configuration des chemins
 # ============================================================
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))         # backend/alembic
-BACKEND_DIR = os.path.abspath(os.path.join(BASE_DIR, ".."))   # backend/
-PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))  # racine projet
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))           # backend/alembic
+BACKEND_DIR = os.path.abspath(os.path.join(BASE_DIR, ".."))     # backend/
+PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, "..")) # racine du projet
 
-# Ajouter backend/ et la racine au PYTHONPATH
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 if PROJECT_ROOT not in sys.path:
@@ -20,8 +34,6 @@ if PROJECT_ROOT not in sys.path:
 # ============================================================
 # ⚙️ Chargement du .env
 # ============================================================
-from dotenv import load_dotenv
-
 dotenv_backend = os.path.join(BACKEND_DIR, ".env")
 dotenv_root = os.path.join(PROJECT_ROOT, ".env")
 
@@ -34,13 +46,13 @@ elif os.path.exists(dotenv_root):
 # 🔧 Import de la base et des modèles
 # ============================================================
 try:
-    from backend.db import Base, SQLALCHEMY_DATABASE_URL
+    from backend.db import Base, engine
 
-    # ⚙️ Import explicite de tous les modèles pour l’autogénération Alembic
+    # ✅ Import explicite des modèles ORM (aucun module inexistant)
     from backend.models import (
         customer,
         dashboard_suppliers,
-        forecast_details,
+        forecast_detail,      # ✅ fichier correct, singulier
         ingredients,
         inventory_items,
         menu_item,
@@ -53,16 +65,19 @@ try:
         sales,
         sales_forecast,
         store,
-        suppliers,
+        supplier,
         supplier_items,
         supplier_orders,
         user,
         weather_data,
     )
 
+    SQLALCHEMY_DATABASE_URL = str(engine.url)
+
 except Exception as e:
     print(f"❌ Erreur lors de l'import des modèles : {e}")
     Base = None
+    engine = None
     SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL")
 
 # ============================================================
@@ -70,11 +85,10 @@ except Exception as e:
 # ============================================================
 config = context.config
 
-# Lire la config du fichier alembic.ini pour le logging
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Lier la métadonnée SQLAlchemy
+# Métadonnées SQLAlchemy (pour l'autogénération)
 target_metadata = Base.metadata if Base else None
 
 # ============================================================
@@ -82,10 +96,14 @@ target_metadata = Base.metadata if Base else None
 # ============================================================
 def run_migrations_offline():
     """Mode offline — exécute les migrations sans connexion DB."""
+    url = SQLALCHEMY_DATABASE_URL or os.getenv("DATABASE_URL")
+    if not url:
+        raise RuntimeError("❌ DATABASE_URL non défini dans l'environnement.")
     context.configure(
-        url=SQLALCHEMY_DATABASE_URL,
+        url=url,
         target_metadata=target_metadata,
         literal_binds=True,
+        compare_type=True,
         dialect_opts={"paramstyle": "named"},
     )
     with context.begin_transaction():
@@ -94,14 +112,16 @@ def run_migrations_offline():
 
 def run_migrations_online():
     """Mode online — se connecte à la DB et exécute les migrations."""
-    connectable = engine_from_config(
-        {"sqlalchemy.url": SQLALCHEMY_DATABASE_URL},
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    if engine is None:
+        raise RuntimeError("❌ Impossible d'initialiser SQLAlchemy engine.")
+    connectable = engine
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            compare_type=True,
+        )
         with context.begin_transaction():
             context.run_migrations()
 

@@ -2,11 +2,15 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🧩 Modèle : PipelineRun (version harmonisée)
+🧩 Modèle : PipelineRun (version monitoring harmonisée)
 ------------------------------------------------------------
-Journalise chaque exécution du pipeline Inpulse-AI Clone :
-préparation du dataset, entraînement du modèle, prédictions,
-rafraîchissement du dashboard, etc.
+Journalise chaque exécution complète du pipeline Inpulse-AI Clone :
+- Préparation du dataset
+- Entraînement du modèle
+- Génération des prédictions
+- Insertion et rafraîchissement des dashboards
+
+Ce modèle alimente le suivi du pipeline (cron health, logs, alertes).
 ============================================================
 """
 
@@ -22,7 +26,7 @@ class PipelineRun(Base):
     Table : pipeline_runs
     ---------------------
     Représente un run complet du pipeline de prévision :
-    dataset → entraînement → prédiction → insertion DB.
+    dataset → entraînement → prédiction → insertion DB → dashboard.
     """
 
     __tablename__ = "pipeline_runs"
@@ -66,7 +70,7 @@ class PipelineRun(Base):
         sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=False,
         server_default=text("'PENDING'"),
-        comment="Statut du run : PENDING, RUNNING, SUCCESS, FAILED",
+        comment="Statut du run : PENDING, RUNNING, SUCCESS, FAILED, WARNING",
     )
 
     log_path: Mapped[str | None] = mapped_column(
@@ -78,18 +82,37 @@ class PipelineRun(Base):
     message: Mapped[str | None] = mapped_column(
         sa.Text(collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Message de log ou résumé d’erreur",
+        comment="Message de log ou résumé d’erreur éventuel",
+    )
+
+    duration_seconds: Mapped[float | None] = mapped_column(
+        sa.Float,
+        nullable=True,
+        comment="Durée totale du run (en secondes)",
     )
 
     # ============================================================
     # 🕓 Dates
     # ============================================================
 
+    start_time: Mapped[sa.DateTime] = mapped_column(
+        sa.DateTime,
+        nullable=False,
+        server_default=func.current_timestamp(),
+        comment="Horodatage de début du run",
+    )
+
+    end_time: Mapped[sa.DateTime | None] = mapped_column(
+        sa.DateTime,
+        nullable=True,
+        comment="Horodatage de fin du run (si terminé)",
+    )
+
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Horodatage de création du run",
+        comment="Horodatage de création de l’enregistrement",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
@@ -103,8 +126,9 @@ class PipelineRun(Base):
     # 🧾 Représentation lisible
     # ============================================================
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return (
             f"<PipelineRun(id={self.id}, run_type='{self.run_type}', "
-            f"status='{self.status}', triggered_by='{self.triggered_by}')>"
+            f"status='{self.status}', triggered_by='{self.triggered_by}', "
+            f"duration={self.duration_seconds})>"
         )
