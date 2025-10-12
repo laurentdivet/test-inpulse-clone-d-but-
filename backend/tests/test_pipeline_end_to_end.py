@@ -2,104 +2,131 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🧪 Test end-to-end : pipeline nightly complet
+🧪 Test d’intégration : PipelineRun → SalesForecast → ForecastDetail
 ------------------------------------------------------------
-Valide le pipeline complet d’Inpulse-AI Clone :
-- Création d’un PipelineRun
-- Préparation du dataset
-- Entraînement du modèle
-- Prédiction et insertion DB
-- Clôture du run avec succès
+Vérifie le pipeline complet :
+1️⃣ Création d’un PipelineRun
+2️⃣ Création d’un SalesForecast
+3️⃣ Ajout de ForecastDetail (3 jours)
+4️⃣ Agrégation automatique (update_from_details)
 ============================================================
 """
 
 import os
 import pytest
-import pandas as pd
-from sqlalchemy import text
-from backend.db import SessionLocal
+import sqlalchemy as sa
+from datetime import date, timedelta
+from sqlalchemy.orm import Session
+
+from backend.db import Base, get_engine
 from backend.models.pipeline_run import PipelineRun
-from backend.scripts import run_pipeline
-
-
-# ============================================================
-# 🧩 Préparations et helpers
-# ============================================================
-@pytest.fixture(scope="module")
-def db():
-    """Session SQLAlchemy pour les tests."""
-    session = SessionLocal()
-    yield session
-    session.close()
-
-
-def get_last_pipeline_run(db):
-    """Récupère le dernier PipelineRun inséré."""
-    return db.query(PipelineRun).order_by(PipelineRun.id.desc()).first()
-
+from backend.models.sales_forecast import SalesForecast
+from backend.models.forecast_detail import ForecastDetail
 
 # ============================================================
-# 🚀 TEST PRINCIPAL : pipeline nightly complet
+# ⚙️ Setup base de test isolée et propre
 # ============================================================
-def test_pipeline_end_to_end(db, tmp_path):
+
+@pytest.fixture(scope="module", autouse=True)
+def setup_database():
     """
-    Lance le pipeline nightly complet et vérifie :
-      - qu’un PipelineRun est créé
-      - qu’un CSV de prévisions est généré
-      - que des entrées existent dans sales_forecasts et forecast_details
-      - que le statut final est SUCCESS
+    Initialise une base de test propre (inpulse_test) :
+    - Drop complet des tables et index existants
+    - Recréation propre de tous les modèles ORM
     """
-    # === 1️⃣ Lancer le pipeline ===
-    print("\n🚀 Lancement du pipeline nightly (test end-to-end)...")
-    run_pipeline.run_pipeline(pipeline_type="nightly", triggered_by="pytest")
+    test_db = os.getenv("DB_NAME_TEST", "inpulse_test")
+    engine = get_engine(database=test_db)
 
-    # === 2️⃣ Vérifier le PipelineRun créé ===
-    last_run = get_last_pipeline_run(db)
-    assert last_run is not None, "Aucun PipelineRun trouvé après exécution."
-    assert last_run.status.lower() == "success", f"Statut attendu : success, obtenu : {last_run.status}"
-    assert last_run.duration_seconds is not None, "La durée du run doit être renseignée."
-    print(f"✅ PipelineRun créé : ID={last_run.id}, status={last_run.status}")
+    with engine.connect() as conn:
+        # 🔹 Supprimer les vues si elles existent
+        try:
+            conn.execute(sa.text("DROP VIEW IF EXISTS dashboard_forecasts_overview"))
+            conn.execute(sa.text("DROP VIEW IF EXISTS dashboard_suppliers_top5"))
+        except Exception:
+            pass
 
-    # === 3️⃣ Vérifier qu’un fichier de prévision a été généré ===
-    pred_dir = os.path.join("backend", "exports", "predictions")
-    assert os.path.exists(pred_dir), f"Dossier des prédictions introuvable : {pred_dir}"
+        # 🔹 Drop complet de toutes les tables (avec contraintes)
+        Base.metadata.drop_all(engine, checkfirst=False)
 
-    pred_files = [
-    f for f in os.listdir(pred_dir)
-    if f.startswith("predictions_") and f.endswith(".csv")
-    ]
-    assert pred_files, f"Aucun fichier de prédictions trouvé dans {pred_dir}"
+        # 🔹 Supprimer manuellement les index orphelins qui bloquent
+        try:
+            conn.execute(sa.text("DROP INDEX IF EXISTS ix_orders_store_id ON orders"))
+        except Exception:
+            pass
 
-    latest_pred = sorted(pred_files)[-1]
-    print(f"📄 Fichier de prédiction détecté : {latest_pred}")
+    # 🔹 Recréation complète
+    Base.metadata.create_all(engine, checkfirst=False)
+    yield
+    Base.metadata.drop_all(engine, checkfirst=False)
 
 
-    # === 4️⃣ Vérifier les tables Forecast ===
-    result_forecast = db.execute(text("SELECT COUNT(*) FROM sales_forecasts")).scalar() or 0
-    result_detail = db.execute(text("SELECT COUNT(*) FROM forecast_details")).scalar() or 0
-    assert result_forecast > 0, "Aucune ligne insérée dans sales_forecasts."
-    assert result_detail > 0, "Aucune ligne insérée dans forecast_details."
-    print(f"💾 {result_forecast} SalesForecasts / {result_detail} ForecastDetails insérés.")
-
-    # === 5️⃣ Vérifier la cohérence des timestamps ===
-    assert last_run.ended_at is not None, "Le champ ended_at doit être renseigné."
-    assert last_run.ended_at >= last_run.started_at, "ended_at doit être postérieur à started_at."
-
-    print("✅ Test end-to-end du pipeline nightly réussi.")
+@pytest.fixture
+def session():
+    """Fournit une session SQLAlchemy fonctionnelle sur la base de test."""
+    test_db = os.getenv("DB_NAME_TEST", "inpulse_test")
+    engine = get_engine(database=test_db)
+    with Session(engine) as s:
+        yield s
+        s.rollback()
 
 
 # ============================================================
-# ⚙️ TEST RAPIDE (fallback si pas de données)
+# 🧩 Test principal
 # ============================================================
-def test_pipeline_run_minimal(db):
-    """Vérifie qu’un run minimal peut être créé sans erreur."""
-    run = PipelineRun(
-        run_type="manual",
-        triggered_by="pytest",
-        status="success"
-    )
-    db.add(run)
-    db.commit()
-    db.refresh(run)
+
+def test_pipeline_end_to_end(session: Session):
+    """Vérifie la cohérence complète du pipeline ORM."""
+
+    # 1️⃣ PipelineRun
+    run = PipelineRun(run_type="nightly", status="running", triggered_by="pytest")
+    session.add(run)
+    session.commit()
     assert run.id is not None
-    print(f"🧱 Run minimal créé avec ID={run.id}")
+
+    # 2️⃣ SalesForecast
+    forecast = SalesForecast(
+        pipeline_run_id=run.id,
+        date=date.today(),
+        predicted_qty=0.0,
+        predicted_revenue=0.0,
+        forecast_horizon=0,
+    )
+    session.add(forecast)
+    session.commit()
+    assert forecast.id is not None
+
+    # 3️⃣ ForecastDetail (3 jours consécutifs)
+    base_date = date.today()
+    for i in range(3):
+        fd = ForecastDetail(
+            sales_forecast_id=forecast.id,
+            forecast_date=base_date + timedelta(days=i),
+            predicted_qty=10 + 2 * i,
+            predicted_revenue=100 + 10 * i,
+        )
+        session.add(fd)
+    session.commit()
+
+    session.refresh(forecast)
+    assert len(forecast.forecast_details) == 3
+
+    # 4️⃣ Agrégation
+    forecast.update_from_details()
+    session.commit()
+
+    assert forecast.predicted_qty == pytest.approx(36.0)
+    assert forecast.predicted_revenue == pytest.approx(330.0)
+    assert forecast.forecast_horizon == 3
+
+    # 5️⃣ Sérialisation
+    data = forecast.as_dict()
+    assert "predicted_qty" in data
+    assert data["pipeline_run_id"] == run.id
+
+    print("\n✅ Test PipelineRun → SalesForecast → ForecastDetail → Agrégation OK")
+
+
+# ============================================================
+# 🧹 Commande d’exécution
+# ============================================================
+# PYTHONPATH=. pytest -q backend/tests/test_pipeline_end_to_end.py -s

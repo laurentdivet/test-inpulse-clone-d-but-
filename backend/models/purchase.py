@@ -2,13 +2,16 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : Purchase (harmonisé DB)
+📦 Modèle : Purchase (harmonisé DB + ORM stable)
 ------------------------------------------------------------
-Représente un achat réel effectué auprès d’un fournisseur.
-Chaque achat est lié à un fournisseur et, le cas échéant,
-à un article d’inventaire pour la gestion des coûts et du stock.
+Représente une ligne d'achat fournisseur.
+Chaque ligne d'achat est associée à un fournisseur, un article,
+une commande fournisseur et éventuellement un article d'inventaire
+(InventoryItem) et un magasin.
 ============================================================
 """
+
+from __future__ import annotations
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
@@ -17,161 +20,164 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.db import Base
 
 
-PURCHASE_STATUS = ("pending", "received", "cancelled")
-
-
 class Purchase(Base):
     """
     Table : purchases
     -----------------
-    Enregistre les achats réels effectués auprès des fournisseurs.
+    Réceptions d'achats (ligne d'achat) liées à un fournisseur,
+    éventuellement à une commande fournisseur, un article et un magasin.
     """
 
     __tablename__ = "purchases"
+    __module__ = "backend.models.purchase"
     __table_args__ = (
-        sa.CheckConstraint(f"status IN {PURCHASE_STATUS}", name="ck_purchase_status_valid"),
-        sa.Index("ix_purchase_supplier_id", "supplier_id"),
-        sa.Index("ix_purchase_inventory_item_id", "inventory_item_id"),
-        sa.Index("ix_purchase_date", "purchase_date"),
-        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
+        sa.Index("ix_purchases_supplier_id", "supplier_id"),
+        sa.Index("ix_purchases_supplier_order_id", "supplier_order_id"),
+        sa.Index("ix_purchases_supplier_item_id", "supplier_item_id"),
+        sa.Index("ix_purchases_inventory_item_id", "inventory_item_id"),
+        sa.Index("ix_purchases_store_id", "store_id"),
+        sa.Index("ix_purchases_purchase_date", "purchase_date"),
+        {
+            "mysql_engine": "InnoDB",
+            "mysql_charset": "utf8mb4",
+            "mysql_collate": "utf8mb4_unicode_ci",
+        },
     )
 
     # ============================================================
     # 🧱 Colonnes principales
     # ============================================================
+
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique de l'achat",
+        comment="Identifiant unique de la ligne d'achat",
     )
 
     supplier_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("suppliers.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
-        index=True,
-        comment="Référence du fournisseur lié à cet achat",
+        comment="Fournisseur facturant la ligne d'achat",
+    )
+
+    supplier_order_id: Mapped[int | None] = mapped_column(
+        mysql.BIGINT(unsigned=True),
+        sa.ForeignKey("supplier_orders.id", ondelete="SET NULL", onupdate="CASCADE"),
+        nullable=True,
+        comment="Commande fournisseur d'origine (optionnel)",
+    )
+
+    supplier_item_id: Mapped[int | None] = mapped_column(
+        mysql.BIGINT(unsigned=True),
+        sa.ForeignKey("supplier_items.id", ondelete="SET NULL", onupdate="CASCADE"),
+        nullable=True,
+        comment="Article fournisseur concerné (optionnel)",
     )
 
     inventory_item_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("inventory_items.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
-        index=True,
-        comment="Article d’inventaire concerné (optionnel)",
+        comment="Article d'inventaire concerné (si applicable)",
+    )
+
+    store_id: Mapped[int | None] = mapped_column(
+        mysql.BIGINT(unsigned=True),
+        sa.ForeignKey("stores.id", ondelete="SET NULL", onupdate="CASCADE"),
+        nullable=True,
+        comment="Magasin recevant (optionnel)",
     )
 
     quantity: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
         server_default=text("0.0"),
-        comment="Quantité achetée (ex: 25 kg, 12 pièces, etc.)",
+        comment="Quantité reçue lors de l'achat",
     )
 
-    unit_price: Mapped[float] = mapped_column(
+    unit_cost: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
         server_default=text("0.0"),
-        comment="Prix unitaire d'achat (€ par unité)",
+        comment="Coût unitaire d'achat HT",
     )
 
-    total_amount: Mapped[float] = mapped_column(
+    total_cost: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
         server_default=text("0.0"),
-        comment="Montant total de l'achat (calculé automatiquement)",
-    )
-
-    currency: Mapped[str] = mapped_column(
-        sa.String(10, collation="utf8mb4_unicode_ci"),
-        nullable=False,
-        server_default=text("'EUR'"),
-        comment="Devise utilisée pour cet achat (ex: EUR, USD)",
-    )
-
-    status: Mapped[str] = mapped_column(
-        sa.String(20, collation="utf8mb4_unicode_ci"),
-        nullable=False,
-        server_default=text("'received'"),
-        comment="Statut de l'achat (pending, received, cancelled)",
+        comment="Coût total de la ligne d'achat HT",
     )
 
     purchase_date: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
-        index=True,
         server_default=func.current_timestamp(),
-        comment="Date effective d'achat ou de réception",
+        comment="Date de la réception / facturation d'achat",
     )
 
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Date de création de l'achat",
+        comment="Date de création de l'enregistrement",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
-        comment="Dernière mise à jour de l'achat",
+        comment="Date de dernière mise à jour",
     )
 
     # ============================================================
     # 🔗 Relations ORM
     # ============================================================
+
     supplier: Mapped["Supplier"] = relationship(
         "Supplier",
         back_populates="purchases",
         lazy="joined",
-        doc="Fournisseur auprès duquel l'achat a été effectué.",
+        doc="Fournisseur facturant la ligne d'achat.",
+    )
+
+    supplier_order: Mapped["SupplierOrder"] = relationship(
+        "SupplierOrder",
+        back_populates="purchases",
+        lazy="joined",
+        doc="Commande fournisseur liée (si existante).",
+    )
+
+    supplier_item: Mapped["SupplierItem"] = relationship(
+        "SupplierItem",
+        back_populates="purchases",
+        lazy="joined",
+        doc="Article fournisseur concerné (si existant).",
     )
 
     inventory_item: Mapped["InventoryItem"] = relationship(
         "InventoryItem",
         back_populates="purchases",
+        lazy="selectin",
+        doc="Article d'inventaire correspondant (si applicable).",
+    )
+
+    store: Mapped["Store"] = relationship(
+        "Store",
+        back_populates="purchases",
         lazy="joined",
-        doc="Article d’inventaire correspondant à cet achat (optionnel).",
+        doc="Magasin recevant la commande (si applicable).",
     )
 
     # ============================================================
-    # ⚙️ Méthodes utilitaires
+    # 🧾 Représentation
     # ============================================================
-    def compute_total(self) -> None:
-        """Recalcule et met à jour le montant total (quantity × unit_price)."""
-        try:
-            q, p = float(self.quantity or 0), float(self.unit_price or 0)
-            self.total_amount = round(q * p, 2)
-        except Exception:
-            self.total_amount = 0.0
 
-    def as_dict(self) -> dict:
-        """Retourne une représentation simplifiée, utile pour API / dashboard."""
-        return {
-            "id": self.id,
-            "supplier_id": self.supplier_id,
-            "supplier_name": getattr(self.supplier, "name", None),
-            "inventory_item_id": self.inventory_item_id,
-            "inventory_item_name": getattr(self.inventory_item, "name", None),
-            "quantity": self.quantity,
-            "unit_price": self.unit_price,
-            "total_amount": self.total_amount,
-            "currency": self.currency,
-            "status": self.status,
-            "purchase_date": self.purchase_date.isoformat() if self.purchase_date else None,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
-        }
-
-    # ============================================================
-    # 🧾 Représentation lisible
-    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<Purchase(id={self.id}, supplier_id={self.supplier_id}, "
-            f"inventory_item_id={self.inventory_item_id}, qty={self.quantity}, "
-            f"unit_price={self.unit_price}, total_amount={self.total_amount}, "
-            f"status='{self.status}')>"
+            f"supplier_order_id={self.supplier_order_id}, inventory_item_id={self.inventory_item_id}, "
+            f"qty={self.quantity}, unit_cost={self.unit_cost}, total={self.total_cost})>"
         )

@@ -4,8 +4,9 @@
 ============================================================
 Modèle : InventoryItem (harmonisé DB)
 ------------------------------------------------------------
-Représente un article en stock (matière première, emballage, produit semi-fini...).
-Chaque article peut être lié à plusieurs fournisseurs (SupplierItem)
+Représente un article en stock (matière première, emballage,
+ou produit semi-fini). Chaque article appartient à un store
+et peut être lié à plusieurs fournisseurs (SupplierItem)
 et à plusieurs achats (Purchase).
 ============================================================
 """
@@ -21,7 +22,8 @@ class InventoryItem(Base):
     """
     Table : inventory_items
     -----------------------
-    Articles d’inventaire (matières premières, emballages, produits semi-finis...).
+    Articles d’inventaire (matières premières, emballages,
+    produits semi-finis...).
     """
 
     __tablename__ = "inventory_items"
@@ -91,6 +93,14 @@ class InventoryItem(Base):
         comment="Seuil de réapprovisionnement (alerte si stock < seuil)",
     )
 
+    # 🔑 Ajout du lien vers Store (clé étrangère indispensable)
+    store_id: Mapped[int | None] = mapped_column(
+        sa.ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+        comment="Identifiant du point de vente auquel appartient cet article",
+    )
+
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
@@ -108,6 +118,13 @@ class InventoryItem(Base):
     # ============================================================
     # 🔗 Relations ORM
     # ============================================================
+    store: Mapped["Store"] = relationship(
+        "Store",
+        back_populates="inventory_items",
+        lazy="selectin",
+        doc="Point de vente auquel cet article appartient.",
+    )
+
     supplier_items: Mapped[list["SupplierItem"]] = relationship(
         "SupplierItem",
         back_populates="inventory_item",
@@ -150,6 +167,7 @@ class InventoryItem(Base):
         """Retourne une représentation simplifiée pour API / dashboard."""
         return {
             "id": self.id,
+            "store_id": self.store_id,
             "name": self.name,
             "ean": self.ean,
             "category": self.category,
@@ -170,5 +188,5 @@ class InventoryItem(Base):
         return (
             f"<InventoryItem(id={self.id}, name='{self.name}', category='{self.category}', "
             f"unit='{self.unit}', price={self.unit_price}, stock={self.stock_quantity}, "
-            f"threshold={self.reorder_threshold})>"
+            f"threshold={self.reorder_threshold}, store_id={self.store_id})>"
         )

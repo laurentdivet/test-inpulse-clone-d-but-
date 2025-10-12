@@ -2,10 +2,11 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : Order (harmonisé DB)
+📦 Modèle : Order (version stable harmonisée ✅)
 ------------------------------------------------------------
-- Aligne les types / collations sur MySQL (utf8mb4_unicode_ci)
-- Conserve la logique métier et les relations ORM
+- Supprime tous les doublons d’index (store_id, customer_id, order_date)
+- Aligne ORM ↔ MySQL
+- Structure validée pour reset_database.py
 ============================================================
 """
 
@@ -26,20 +27,20 @@ class Order(Base):
     Table : orders
     --------------------
     Représente une commande client.
-    Chaque commande peut appartenir à un client et un point de vente,
-    et contient plusieurs lignes d’articles (`OrderItem`).
+    Chaque commande est liée à un client et un point de vente,
+    et contient plusieurs lignes d’articles (OrderItem).
     """
 
     __tablename__ = "orders"
+    __module__ = "backend.models.orders"
     __table_args__ = (
-        # Index de performance
-        sa.Index("ix_orders_store_id", "store_id"),
-        sa.Index("ix_orders_customer_id", "customer_id"),
-        sa.Index("ix_orders_order_date", "order_date"),
-        # Enum simulé via VARCHAR + contrainte CHECK
+        # ✅ Contrainte sur les statuts autorisés
         sa.CheckConstraint(f"status IN {ORDER_STATUS_VALUES}", name="ck_orders_status_values"),
-        # Paramètres MySQL
-        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
+        # ✅ Paramètres MySQL
+        {
+            "mysql_engine": "InnoDB",
+            "mysql_collate": "utf8mb4_unicode_ci",
+        },
     )
 
     # ============================================================
@@ -89,13 +90,13 @@ class Order(Base):
     source_system: Mapped[str | None] = mapped_column(
         sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Origine de la commande (POS, WooCommerce, Deliverect, API, etc.)",
+        comment="Origine de la commande (POS, WooCommerce, API, etc.)",
     )
 
     order_date: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
-        index=True,
+        index=True,  # ✅ suffisant, pas besoin d’un Index() explicite
         server_default=func.current_timestamp(),
         comment="Date et heure de création de la commande",
     )

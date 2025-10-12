@@ -2,11 +2,11 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : OrderItem (harmonisé DB)
+📦 Modèle : OrderItem (version stable harmonisée ✅)
 ------------------------------------------------------------
-Représente une ligne d’article dans une commande client (Order).
-Chaque ligne relie un produit (MenuItem) à une commande (Order).
-Permet de calculer le total par ligne, utilisé ensuite pour le total de la commande.
+- Supprime les doublons d’index sur order_id / menu_item_id
+- Conserve les contraintes et relations ORM
+- Compatible avec reset_database.py
 ============================================================
 """
 
@@ -20,17 +20,21 @@ from backend.db import Base
 class OrderItem(Base):
     """
     Table : order_items
-    -------------------
-    Lignes d’articles vendus dans une commande client.
-    Chaque ligne relie une commande (Order) à un produit (MenuItem)
-    et stocke la quantité, le prix unitaire et le total calculé.
+    --------------------
+    Représente un article (ligne) dans une commande client.
+    Chaque OrderItem correspond à un produit du menu (MenuItem)
+    commandé dans une commande (Order).
     """
 
     __tablename__ = "order_items"
     __table_args__ = (
-        sa.Index("ix_order_items_order_id", "order_id"),
-        sa.Index("ix_order_items_menu_item_id", "menu_item_id"),
-        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
+        # ✅ Contrainte pour éviter les doublons de produit par commande
+        sa.UniqueConstraint("order_id", "menu_item_id", name="uq_orderitem_unique_pair"),
+        # ✅ Paramètres MySQL
+        {
+            "mysql_engine": "InnoDB",
+            "mysql_collate": "utf8mb4_unicode_ci",
+        },
     )
 
     # ============================================================
@@ -47,8 +51,8 @@ class OrderItem(Base):
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("orders.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
-        index=True,
-        comment="Référence de la commande client associée",
+        index=True,  # ✅ suffisant, pas besoin de Index() manuel
+        comment="Commande associée (Order)",
     )
 
     menu_item_id: Mapped[int | None] = mapped_column(
@@ -56,35 +60,35 @@ class OrderItem(Base):
         sa.ForeignKey("menu_items.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
-        comment="Produit concerné (MenuItem)",
+        comment="Produit du menu concerné (MenuItem)",
     )
 
     quantity: Mapped[int] = mapped_column(
         sa.Integer,
         nullable=False,
         server_default=text("1"),
-        comment="Quantité commandée pour cet article",
+        comment="Quantité commandée pour ce produit",
     )
 
     unit_price: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
         server_default=text("0.0"),
-        comment="Prix unitaire du produit (au moment de la commande)",
+        comment="Prix unitaire au moment de la commande (€ TTC)",
     )
 
     total_price: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
         server_default=text("0.0"),
-        comment="Prix total calculé (quantity × unit_price)",
+        comment="Montant total de la ligne (€ TTC)",
     )
 
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Horodatage de création de la ligne",
+        comment="Horodatage de création en base",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
@@ -108,24 +112,22 @@ class OrderItem(Base):
         "MenuItem",
         back_populates="order_items",
         lazy="joined",
-        doc="Produit associé à cette ligne de commande.",
+        doc="Produit du menu associé à cette ligne.",
     )
 
     # ============================================================
     # ⚙️ Méthodes utilitaires
     # ============================================================
     def compute_total(self) -> float:
-        """Calcule et met à jour le total de la ligne (quantity × unit_price)."""
+        """Recalcule le total (prix unitaire × quantité)."""
         try:
-            q = float(self.quantity or 0)
-            p = float(self.unit_price or 0)
-            self.total_price = round(q * p, 2)
+            self.total_price = round(float(self.unit_price or 0.0) * int(self.quantity or 0), 2)
         except Exception:
             self.total_price = 0.0
         return self.total_price
 
     def as_dict(self) -> dict:
-        """Retourne la ligne sous forme de dictionnaire lisible pour API / dashboard."""
+        """Représentation simplifiée pour API / dashboard."""
         return {
             "id": self.id,
             "order_id": self.order_id,
@@ -134,16 +136,11 @@ class OrderItem(Base):
             "quantity": self.quantity,
             "unit_price": self.unit_price,
             "total_price": self.total_price,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
-    # ============================================================
-    # 🧾 Représentation lisible
-    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<OrderItem(id={self.id}, order_id={self.order_id}, "
-            f"menu_item_id={self.menu_item_id}, qty={self.quantity}, "
-            f"unit_price={self.unit_price}, total={self.total_price})>"
+            f"menu_item_id={self.menu_item_id}, quantity={self.quantity}, "
+            f"unit_price={self.unit_price}, total_price={self.total_price})>"
         )

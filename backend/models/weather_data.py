@@ -2,10 +2,12 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : WeatherData (harmonisé DB)
+🌦 Modèle : WeatherData (version stable harmonisée ✅)
 ------------------------------------------------------------
 Stocke les données météorologiques quotidiennes issues de l’API OpenWeather.
 Utilisé par le pipeline Inpulse-AI Clone pour enrichir les prévisions de ventes.
+------------------------------------------------------------
+✅ Ajout champ `condition` (compat seed & pipeline)
 ============================================================
 """
 
@@ -31,9 +33,11 @@ class WeatherData(Base):
       - rain_mm : précipitations sur 24 h (mm)
       - wind_speed : vitesse moyenne du vent (km/h)
       - weather_desc : description textuelle (ex : "ciel dégagé")
+      - condition : mot-clé simplifié (ex : "sunny", "rain", "snow") [compatibilité]
     """
 
     __tablename__ = "weather_data"
+    __module__ = "backend.models.weather_data"
     __table_args__ = (
         sa.UniqueConstraint("date", "location", name="uq_weather_date_location"),
         {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
@@ -107,6 +111,12 @@ class WeatherData(Base):
         comment="Description textuelle du temps observé (ex : ciel dégagé)",
     )
 
+    condition: Mapped[str | None] = mapped_column(
+        sa.String(50, collation="utf8mb4_unicode_ci"),
+        nullable=True,
+        comment="Condition principale (ex : sunny, rain, cloudy, snow...) [compat seed]",
+    )
+
     # ============================================================
     # 🕒 Métadonnées
     # ============================================================
@@ -140,6 +150,7 @@ class WeatherData(Base):
             "rain_mm": self.rain_mm,
             "wind_speed": self.wind_speed,
             "weather_desc": self.weather_desc,
+            "condition": self.condition,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
@@ -153,5 +164,5 @@ class WeatherData(Base):
             f"<WeatherData(date={self.date}, location='{self.location}', "
             f"temp={self.temperature}°C, rain={self.rain_mm}mm, "
             f"humidity={self.humidity}%, wind={self.wind_speed}km/h, "
-            f"desc='{self.weather_desc}')>"
+            f"desc='{self.weather_desc}', condition='{self.condition}')>"
         )
