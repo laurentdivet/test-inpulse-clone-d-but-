@@ -4,7 +4,7 @@
 ============================================================
 🧠 Modèle : PipelineRun
 ------------------------------------------------------------
-Historique complet des exécutions du pipeline :
+Journalise chaque exécution du pipeline :
 préparation dataset, entraînement, prévision, rafraîchissement, etc.
 ============================================================
 """
@@ -26,6 +26,7 @@ class PipelineRun(Base):
 
     __tablename__ = "pipeline_runs"
     __module__ = "backend.models.pipeline_run"
+
     __table_args__ = (
         sa.Index("ix_pipelinerun_type", "run_type"),
         sa.Index("ix_pipelinerun_status", "status"),
@@ -130,6 +131,12 @@ class PipelineRun(Base):
         comment="Chemin du fichier de prévisions généré",
     )
 
+    dashboard_summary: Mapped[Optional[str]] = mapped_column(
+        sa.Text(collation="utf8mb4_unicode_ci"),
+        nullable=True,
+        comment="Résumé textuel de la validation du dashboard (post-pipeline)",
+    )
+
     note: Mapped[Optional[str]] = mapped_column(
         sa.Text(collation="utf8mb4_unicode_ci"),
         nullable=True,
@@ -172,6 +179,7 @@ class PipelineRun(Base):
             "dataset_path": self.dataset_path,
             "model_path": self.model_path,
             "predictions_path": self.predictions_path,
+            "dashboard_summary": self.dashboard_summary,
             "note": self.note,
         }
 

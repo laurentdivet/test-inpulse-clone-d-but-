@@ -4,7 +4,9 @@
 ============================================================
 🧩 Modèle : PipelineRun (version harmonisée)
 ------------------------------------------------------------
-Historique des exécutions du pipeline Inpulse-AI Clone.
+Journalise chaque exécution du pipeline Inpulse-AI Clone :
+préparation du dataset, entraînement du modèle, prédictions,
+rafraîchissement du dashboard, etc.
 ============================================================
 """
 
@@ -27,11 +29,12 @@ class PipelineRun(Base):
     __module__ = "backend.models.pipeline_run"
 
     __table_args__ = (
-        sa.Index("ix_pipelinerun_status", "status"),
         sa.Index("ix_pipelinerun_type", "run_type"),
+        sa.Index("ix_pipelinerun_status", "status"),
         sa.Index("ix_pipelinerun_created_at", "created_at"),
         {
             "mysql_engine": "InnoDB",
+            "mysql_charset": "utf8mb4",
             "mysql_collate": "utf8mb4_unicode_ci",
         },
     )
@@ -50,32 +53,32 @@ class PipelineRun(Base):
     run_type: Mapped[str] = mapped_column(
         sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=False,
-        comment="Type de run (nightly, incremental, manual, etc.)",
+        comment="Type de run : nightly, incremental, manual, etc.",
     )
 
     triggered_by: Mapped[str | None] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Origine du déclenchement (cron, API, utilisateur...)",
+        comment="Origine du déclenchement : cron, API, utilisateur, test, etc.",
     )
 
     status: Mapped[str] = mapped_column(
         sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=False,
         server_default=text("'PENDING'"),
-        comment="Statut du run (PENDING, RUNNING, SUCCESS, FAILED)",
+        comment="Statut du run : PENDING, RUNNING, SUCCESS, FAILED",
     )
 
     log_path: Mapped[str | None] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Chemin du fichier log associé à ce run",
+        comment="Chemin du fichier de logs associé à ce run",
     )
 
     message: Mapped[str | None] = mapped_column(
         sa.Text(collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Message ou erreur résumée du run",
+        comment="Message de log ou résumé d’erreur",
     )
 
     # ============================================================
@@ -86,14 +89,14 @@ class PipelineRun(Base):
         sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Date de création du run",
+        comment="Horodatage de création du run",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
-        comment="Dernière mise à jour du run",
+        comment="Horodatage de la dernière mise à jour du run",
     )
 
     # ============================================================

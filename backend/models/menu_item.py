@@ -27,6 +27,7 @@ class MenuItem(Base):
 
     __tablename__ = "menu_items"
     __module__ = "backend.models.menu_item"
+
     __table_args__ = (
         sa.UniqueConstraint("name", name="uq_menuitem_name"),
         sa.UniqueConstraint("ean", name="uq_menuitem_ean"),
@@ -57,10 +58,10 @@ class MenuItem(Base):
     )
 
     ean: Mapped[str | None] = mapped_column(
-        sa.String(20, collation="utf8mb4_unicode_ci"),
+        sa.String(13, collation="utf8mb4_unicode_ci"),
         nullable=True,
         unique=True,
-        comment="Code-barres EAN/UPC du produit (optionnel, pour import POS/API)",
+        comment="Code-barres EAN13 du produit conditionné (optionnel, pour vente GMS)",
     )
 
     category: Mapped[str | None] = mapped_column(
@@ -99,14 +100,14 @@ class MenuItem(Base):
     # 🕓 Métadonnées
     # ============================================================
     created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(timezone=True),
         nullable=False,
-        server_default=func.current_timestamp(),
+        server_default=func.now(),
         comment="Date de création du produit.",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         comment="Dernière mise à jour du produit.",
@@ -116,7 +117,6 @@ class MenuItem(Base):
     # 🔗 Relations ORM
     # ============================================================
 
-    # --- Recette associée ---
     recipe: Mapped["Recipe"] = relationship(
         "Recipe",
         back_populates="menu_item",
@@ -125,7 +125,6 @@ class MenuItem(Base):
         doc="Recette associée à ce produit vendable.",
     )
 
-    # --- Fournisseur principal ---
     supplier: Mapped["Supplier"] = relationship(
         "Supplier",
         back_populates="menu_items",
@@ -133,7 +132,6 @@ class MenuItem(Base):
         doc="Fournisseur principal du produit.",
     )
 
-    # --- Lignes de commande ---
     order_items: Mapped[list["OrderItem"]] = relationship(
         "OrderItem",
         back_populates="menu_item",
@@ -142,7 +140,6 @@ class MenuItem(Base):
         doc="Lignes de commande contenant ce produit.",
     )
 
-    # --- Historique des ventes ---
     sales: Mapped[list["Sale"]] = relationship(
         "Sale",
         back_populates="menu_item",
@@ -151,19 +148,17 @@ class MenuItem(Base):
         doc="Historique des ventes associées à ce produit.",
     )
 
-    # --- Prévisions agrégées ---
     sales_forecasts: Mapped[list["SalesForecast"]] = relationship(
         "SalesForecast",
-        back_populates="menu_item",     # ✅ corrélé avec SalesForecast.menu_item
+        back_populates="menu_item",
         cascade="all, delete-orphan",
         lazy="selectin",
         doc="Prévisions agrégées de ventes pour ce produit (SalesForecast).",
     )
 
-    # --- Détails de prévisions ---
     forecast_details: Mapped[list["ForecastDetail"]] = relationship(
         "ForecastDetail",
-        back_populates="menu_item",     # ✅ corrélé avec ForecastDetail.menu_item
+        back_populates="menu_item",
         cascade="all, delete-orphan",
         lazy="selectin",
         doc="Prévisions détaillées (jour + produit + magasin).",
