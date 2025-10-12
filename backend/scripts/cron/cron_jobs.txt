@@ -1,0 +1,62 @@
+# ============================================================
+# 🕐 CRON JOBS — Inpulse-AI Clone (orchestration complète 24h)
+# ------------------------------------------------------------
+# ⚙️ Fréquences et rôles :
+# - Toutes les heures      → mini pipeline "hourly" (Mise à jour ventes + features rapides)
+# - Toutes les 3 heures    → pipeline "incremental" (ajustement modèles & features météo)
+# - 03:00 chaque nuit      → nettoyage strict du schéma
+# - 03:15 chaque nuit      → pipeline nightly complet (prévisions complètes)
+# - 04:00 chaque nuit      → rafraîchissement des vues SQL & dashboards Plotly
+# - 04:30 chaque nuit      → validation stricte ORM ↔ MySQL (export JSON)
+# - Chaque dimanche 05:00  → nettoyage profond de la base & archivelogs
+# ============================================================
+
+# === PATHS DE RÉFÉRENCE ===
+BASE_DIR="/Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone/backend"
+LOG_DIR="$BASE_DIR/logs"
+PYTHONPATH="/Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone"
+PYTHON_BIN="/opt/miniconda3/bin/python3"
+BASH_BIN="/opt/miniconda3/bin/bash"
+
+# ============================================================
+# 1️⃣  — Pipeline horaire (toutes les heures, à la minute 0)
+# ============================================================
+0 * * * * $BASH_BIN $BASE_DIR/scripts/cron/cron_run_hourly.sh >> $LOG_DIR/cron_hourly.log 2>&1
+
+# ============================================================
+# 2️⃣  — Pipeline incrémental (toutes les 3 heures)
+# ============================================================
+0 */3 * * * $BASH_BIN $BASE_DIR/scripts/cron/cron_run_incremental.sh >> $LOG_DIR/cron_incremental.log 2>&1
+
+# ============================================================
+# 3️⃣  — Nettoyage strict du schéma (chaque nuit à 03:00)
+# ============================================================
+0 3 * * * $PYTHON_BIN $PYTHONPATH/backend/scripts/run_cleanup_strict.py >> $LOG_DIR/cron_health.log 2>&1
+
+# ============================================================
+# 4️⃣  — Pipeline complet Nightly (chaque nuit à 03:15)
+# ============================================================
+15 3 * * * $BASH_BIN $BASE_DIR/scripts/cron/cron_run_nightly.sh >> $LOG_DIR/cron_nightly.log 2>&1
+
+# ============================================================
+# 5️⃣  — Rafraîchissement des vues et dashboards (04:00)
+# ============================================================
+0 4 * * * $BASH_BIN $BASE_DIR/scripts/cron/cron_run_refresh.sh >> $LOG_DIR/cron_refresh.log 2>&1
+
+# ============================================================
+# 6️⃣  — Validation stricte ORM ↔ MySQL (04:30)
+# ============================================================
+30 4 * * * $PYTHON_BIN - <<'EOF'
+import os, sys, subprocess
+os.environ["PYTHONPATH"] = "/Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone"
+subprocess.run([
+    "python3",
+    "/Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone/backend/scripts/validate_schema.py",
+    "--strict", "--export-json"
+])
+EOF >> $LOG_DIR/cron_schema_validation.log 2>&1
+
+# ============================================================
+# 7️⃣  — Nettoyage profond hebdomadaire (chaque dimanche 05:00)
+# ============================================================
+0 5 * * 0 $PYTHON_BIN $PYTHONPATH/backend/scripts/run_cleanup_strict.py >> $LOG_DIR/cron_weekly_cleanup.log 2>&1

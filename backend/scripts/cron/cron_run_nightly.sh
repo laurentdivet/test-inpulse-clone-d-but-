@@ -1,32 +1,79 @@
-#!/bin/bash
-# ==========================================================
-# 🌙 Inpulse-AI Clone — Cron Nightly Pipeline
-# ----------------------------------------------------------
-# Exécute le pipeline complet (météo, dataset, modèle, forecast)
-# ==========================================================
+#!/usr/bin/env bash
+# ============================================================
+# 🌙 Script : cron_run_nightly.sh  (Inpulse-AI Clone v1.0)
+# ------------------------------------------------------------
+# 🎯 Exécute le pipeline nightly complet :
+#    - Récupération météo (OpenWeather)
+#    - Préparation du dataset complet
+#    - Entraînement XGBoost
+#    - Génération des prévisions
+#    - Rafraîchissement des vues SQL dashboard
+#    - Notifications Slack / Email
+# ============================================================
 
-# Aller dans le répertoire du projet
-cd /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone || exit 1
+set -euo pipefail
 
-# Activer l'environnement virtuel
-source venv/bin/activate
+# === 🧩 Chemins principaux ===
+PROJECT_ROOT="/Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone"
+BACKEND_DIR="${PROJECT_ROOT}/backend"
+LOG_DIR="${BACKEND_DIR}/logs"
+SCRIPT_PATH="${BACKEND_DIR}/scripts/run_pipeline.py"
+ENV_FILE="${PROJECT_ROOT}/.env"
 
-# Fichier de log daté
-LOG_FILE="backend/logs/cron_nightly_$(date +'%Y-%m-%d').log"
+# === 📁 Création des dossiers nécessaires ===
+mkdir -p "${LOG_DIR}"
 
-echo "============================================================" >> "$LOG_FILE"
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] 🚀 Lancement du pipeline nightly..." >> "$LOG_FILE"
+# === 🕓 Fichiers de log ===
+DATE="$(date +"%Y-%m-%d_%H-%M-%S")"
+LOG_FILE="${LOG_DIR}/pipeline_nightly_${DATE}.log"
+LATEST_LOG="${LOG_DIR}/pipeline_nightly_latest.log"
 
-# Lancer le pipeline
-PYTHONPATH=. python3 backend/scripts/run_pipeline.py --type nightly --triggered_by cron >> "$LOG_FILE" 2>&1
-STATUS=$?
-
-# Vérifier le code de retour
-if [ $STATUS -eq 0 ]; then
-  echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✅ Pipeline nightly terminé avec succès." >> "$LOG_FILE"
+# === 🔐 Chargement du fichier .env ===
+if [ -f "${ENV_FILE}" ]; then
+  echo "🔎 Chargement des variables d’environnement depuis ${ENV_FILE}" | tee -a "${LOG_FILE}"
+  set -a
+  source "${ENV_FILE}"
+  set +a
 else
-  echo "[$(date '+%Y-%m-%d %H:%M:%S')] ❌ Erreur durant le pipeline nightly (code $STATUS)." >> "$LOG_FILE"
+  echo "⚠️ Aucun fichier .env trouvé à la racine du projet (${ENV_FILE})" | tee -a "${LOG_FILE}"
 fi
 
-echo "============================================================" >> "$LOG_FILE"
-echo "" >> "$LOG_FILE"
+# === 🧠 Activation du venv (si présent) ===
+if [ -d "${PROJECT_ROOT}/venv" ]; then
+  source "${PROJECT_ROOT}/venv/bin/activate"
+  echo "✅ Environnement virtuel activé." | tee -a "${LOG_FILE}"
+else
+  echo "⚠️ Aucun environnement virtuel détecté, exécution sans venv..." | tee -a "${LOG_FILE}"
+fi
+
+# === 🌍 Variables d'environnement ===
+export PYTHONPATH="${PROJECT_ROOT}"
+export PREDICT_INSERT_DB=true
+export TZ="Europe/Paris"
+export LANG="fr_FR.UTF-8"
+export LC_ALL="fr_FR.UTF-8"
+
+# === 🚀 Lancement du pipeline nightly ===
+echo "🌙 [$(date '+%Y-%m-%d %H:%M:%S')] Démarrage du pipeline nightly..." | tee -a "${LOG_FILE}"
+
+python3 "${SCRIPT_PATH}" --type nightly --triggered_by cron 2>&1 | tee -a "${LOG_FILE}"
+EXIT_CODE=${PIPESTATUS[0]}
+
+# === 📊 Résumé d’exécution ===
+if [ ${EXIT_CODE} -eq 0 ]; then
+  echo "✅ Pipeline nightly terminé avec succès à $(date '+%H:%M:%S')" | tee -a "${LOG_FILE}"
+  bash "${BACKEND_DIR}/scripts/notify_all.sh" success "Pipeline nightly terminé avec succès ✅" "Inpulse-AI Clone"
+else
+  echo "❌ Erreur durant le pipeline nightly (code ${EXIT_CODE}) à $(date '+%H:%M:%S')" | tee -a "${LOG_FILE}"
+  bash "${BACKEND_DIR}/scripts/notify_all.sh" error "Erreur durant le pipeline nightly ❌ (code ${EXIT_CODE})" "Inpulse-AI Clone"
+fi
+
+# === 🧹 Rotation des logs ===
+cp "${LOG_FILE}" "${LATEST_LOG}" 2>/dev/null || true
+find "${LOG_DIR}" -type f -name "pipeline_nightly_*.log" -mtime +7 -delete || true
+echo "🧹 Rotation des logs terminée." | tee -a "${LOG_FILE}"
+echo "📁 Logs disponibles dans : ${LOG_DIR}" | tee -a "${LOG_FILE}"
+
+# === 🏁 Résumé final ===
+echo "🏁 Fin du job nightly : $(date '+%Y-%m-%d %H:%M:%S')" | tee -a "${LOG_FILE}"
+exit ${EXIT_CODE}
