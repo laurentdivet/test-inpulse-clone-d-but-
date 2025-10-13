@@ -124,7 +124,12 @@ class SupplierOrder(Base):
         lazy="selectin",
         doc="Lignes d'achats associées à cette commande fournisseur.",
     )
-
+    alerts: Mapped[list["AlertLog"]] = relationship(
+    "AlertLog",
+    back_populates="pipeline_run",
+    cascade="all, delete-orphan",
+    lazy="selectin",
+    )
     # ============================================================
     # 🧾 Représentation lisible
     # ============================================================
@@ -134,3 +139,4 @@ class SupplierOrder(Base):
             f"<SupplierOrder(id={self.id}, supplier_id={self.supplier_id}, "
             f"store_id={self.store_id}, status='{self.status}', total={self.total_amount})>"
         )
+    

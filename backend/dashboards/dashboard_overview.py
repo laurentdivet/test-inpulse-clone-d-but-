@@ -2,104 +2,112 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Dashboard : Vue d’ensemble - Inpulse-AI Clone (v1.1 enrichie)
+📊 Dashboard Overview – Inpulse-AI Clone (Phase 9.15.5 stable)
 ------------------------------------------------------------
-Affiche les indicateurs globaux du business :
- - KPIs : CA total, marge, taux de marge
- - Top 5 produits (bar chart)
- - Top 5 fournisseurs (pie chart)
- - Évolution CA réel vs prévisionné (line chart)
- - Évolution globale des ventes (bar chart top 20 produits)
- - Tableau de synthèse (dashboard_global)
+- Layout unifié avec sidebar + header (template Inpulse)
+- Layout fixé une seule fois via register_layout(app)
+- Actualisation manuelle via le bouton 🔁
+- UI Fidelity : KPI cards avec classe CSS .kpi-card
 ============================================================
 """
 
 import os
+from typing import Any, Dict, Tuple
+
 import requests
 import pandas as pd
 import plotly.express as px
 from dash import html, dcc, dash_table
 from dash.dependencies import Input, Output
 
+# 🔗 Template unifié (sidebar + header + container)
+from backend.dashboards.utils.template import apply_base_template
+
 # ============================================================
 # 🔧 Configuration
 # ============================================================
 API_BASE = os.getenv("API_BASE_URL", "http://127.0.0.1:8000")
 DASHBOARD_API = f"{API_BASE}/api/dashboard"
-TIMEOUT = 8  # secondes max par requête HTTP
+TIMEOUT = 8  # secondes
 
 
 # ============================================================
-# 🧩 Fonctions utilitaires
+# 🧩 Utilitaires
 # ============================================================
-def _safe_get(url: str):
-    """Effectue un appel HTTP sécurisé avec gestion d’erreur JSON."""
+def _safe_get(url: str) -> Dict[str, Any]:
     try:
         r = requests.get(url, timeout=TIMEOUT)
         r.raise_for_status()
         return r.json()
     except Exception as e:
-        return {"__error__": str(e)}
+        return {"__error__": f"{e.__class__.__name__}: {e}"}
 
 
-def _fmt_number(x, decimals=0):
-    """Format numérique lisible pour affichage (avec espace pour milliers)."""
+def _fmt_number(x: Any, decimals: int = 0) -> str:
     try:
         if x is None:
             return "—"
-        if decimals == 0:
-            return f"{float(x):,.0f}".replace(",", " ")
-        return f"{float(x):,.{decimals}f}".replace(",", " ")
+        x = float(x)
+        fmt = f"{{:,.{decimals}f}}".replace(",", " ")
+        return fmt.format(x)
     except Exception:
         return str(x)
 
 
-def _kpi_card(title: str, value: str, color: str):
-    """Carte KPI stylisée pour le haut du dashboard."""
+def _kpi_card(title: str, value: str, color: str) -> html.Div:
+    """KPI card avec classe CSS pour bénéficier du style global."""
     return html.Div(
         [
             html.H4(title, style={"color": "#555", "fontWeight": "bold", "margin": 0}),
             html.H2(value, style={"color": color, "marginTop": "6px", "marginBottom": 0}),
         ],
-        className="bg-white shadow-md rounded-xl p-4 text-center",
+        className="kpi-card",
+        style={
+            "background": "white",
+            "boxShadow": "0 2px 8px rgba(0,0,0,0.08)",
+            "borderRadius": "12px",
+            "padding": "14px",
+            "textAlign": "center",
+        },
     )
 
 
 def _empty_fig(title: str):
-    """Renvoie une figure vide pour affichage fallback."""
     fig = px.scatter(title=title)
     fig.update_layout(template="plotly_white", title_x=0.5, height=380)
     return fig
 
 
-# ============================================================
-# 🚀 Layout principal
-# ============================================================
-def layout(app):
-    app.layout = html.Div(
-        [
-            html.H1(
-                "📊 Vue d’ensemble du Dashboard",
-                style={
-                    "textAlign": "center",
-                    "marginTop": "24px",
-                    "fontWeight": "bold",
-                },
-            ),
+def _has_error(*payloads: Dict[str, Any]) -> str | None:
+    for p in payloads:
+        if isinstance(p, dict) and "__error__" in p:
+            return p["__error__"]
+    return None
 
-            # --- Contrôles ---
+
+# ============================================================
+# 🧱 Contenu spécifique au dashboard
+# ============================================================
+def layout_content() -> html.Div:
+    """Contenu central (injecté dans le template unifié)."""
+    return html.Div(
+        [
+            # Contrôles (refresh)
             html.Div(
                 [
                     html.Button(
-                        "🔁 Actualiser",
+                        "🔁 Actualiser les données",
                         id="overview-refresh",
                         n_clicks=0,
-                        className="p-2 bg-blue-600 text-white rounded",
-                    ),
-                    dcc.Interval(
-                        id="overview-interval",
-                        interval=90_000,
-                        n_intervals=0,
+                        style={
+                            "padding": "8px 14px",
+                            "background": "#2563eb",
+                            "color": "white",
+                            "border": "none",
+                            "borderRadius": "8px",
+                            "cursor": "pointer",
+                            "fontWeight": 600,
+                        },
                     ),
                     html.Span(
                         id="overview-last-update",
@@ -110,32 +118,23 @@ def layout(app):
                     "display": "flex",
                     "gap": "12px",
                     "justifyContent": "center",
+                    "alignItems": "center",
                     "margin": "12px 0",
                 },
             ),
 
-            # --- KPI Cards ---
-            dcc.Loading(
-                id="overview-kpi-loading",
-                type="circle",
-                children=html.Div(id="overview-kpis"),
-            ),
+            # KPI Cards
+            dcc.Loading(id="overview-kpi-loading", type="circle", children=html.Div(id="overview-kpis")),
 
-            # --- Graphiques principaux ---
+            # Graphiques principaux
             dcc.Loading(
                 type="circle",
                 children=html.Div(
                     [
                         html.Div(
                             [
-                                dcc.Graph(
-                                    id="overview-top-products",
-                                    style={"flex": "1", "minWidth": "320px"},
-                                ),
-                                dcc.Graph(
-                                    id="overview-top-suppliers",
-                                    style={"flex": "1", "minWidth": "320px"},
-                                ),
+                                dcc.Graph(id="overview-top-products", style={"flex": "1", "minWidth": "320px"}),
+                                dcc.Graph(id="overview-top-suppliers", style={"flex": "1", "minWidth": "320px"}),
                             ],
                             style={
                                 "display": "flex",
@@ -144,18 +143,8 @@ def layout(app):
                                 "justifyContent": "center",
                             },
                         ),
-
-                        # ✅ Nouveau graphique : CA Réel vs Prévisionné
-                        dcc.Graph(
-                            id="overview-forecast-trend",
-                            style={"marginTop": "30px"},
-                        ),
-
-                        # Graphique global Top 20
-                        dcc.Graph(
-                            id="overview-global-trend",
-                            style={"marginTop": "30px"},
-                        ),
+                        dcc.Graph(id="overview-forecast-trend", style={"marginTop": "30px"}),
+                        dcc.Graph(id="overview-global-trend", style={"marginTop": "30px"}),
                     ],
                     style={
                         "maxWidth": "1200px",
@@ -168,15 +157,12 @@ def layout(app):
                 ),
             ),
 
-            # --- Tableau global ---
+            # Tableau global
             dcc.Loading(
                 type="circle",
                 children=html.Div(
                     [
-                        html.H3(
-                            "📋 Détails des ventes par produit",
-                            style={"textAlign": "center"},
-                        ),
+                        html.H3("📋 Détails des ventes par produit", style={"textAlign": "center"}),
                         dash_table.DataTable(
                             id="overview-table",
                             page_size=10,
@@ -187,31 +173,23 @@ def layout(app):
                                 "overflowX": "auto",
                                 "maxWidth": "1100px",
                             },
-                            style_cell={
-                                "textAlign": "center",
-                                "padding": "8px",
-                            },
-                            style_header={
-                                "backgroundColor": "#2563eb",
-                                "color": "white",
-                                "fontWeight": "bold",
-                            },
+                            style_cell={"textAlign": "center", "padding": "8px", "fontSize": "13px"},
+                            style_header={"backgroundColor": "#2563eb", "color": "white", "fontWeight": "bold"},
                         ),
                     ],
                     style={"marginBottom": "40px"},
                 ),
             ),
         ],
-        style={
-            "fontFamily": "system-ui, sans-serif",
-            "backgroundColor": "#fff",
-            "minHeight": "100vh",
-        },
+        className="dashboard-content",
     )
 
-    # ============================================================
-    # 🧠 Callbacks dynamiques
-    # ============================================================
+
+# ============================================================
+# 🧠 Callbacks
+# ============================================================
+def register_callbacks(app):
+    """Déclare les callbacks du dashboard."""
     @app.callback(
         Output("overview-kpis", "children"),
         Output("overview-top-products", "figure"),
@@ -221,113 +199,106 @@ def layout(app):
         Output("overview-table", "data"),
         Output("overview-table", "columns"),
         Output("overview-last-update", "children"),
-        Input("overview-interval", "n_intervals"),
         Input("overview-refresh", "n_clicks"),
-        prevent_initial_call=False,
+        prevent_initial_call=True,
     )
-    def update_dashboard(_tick, _click):
-        # --- Appels API
+    def update_dashboard(_click) -> Tuple[Any, ...]:
         overview = _safe_get(f"{DASHBOARD_API}/overview")
         products = _safe_get(f"{DASHBOARD_API}/products/top5")
         suppliers = _safe_get(f"{DASHBOARD_API}/suppliers/top5")
         margins = _safe_get(f"{DASHBOARD_API}/margins")
         trend = _safe_get(f"{DASHBOARD_API}/trend")
 
-        # --- Vérification des erreurs
-        for name, data in {
-            "overview": overview,
-            "products": products,
-            "suppliers": suppliers,
-            "margins": margins,
-            "trend": trend,
-        }.items():
-            if "__error__" in data:
-                err = data["__error__"]
-                return (
-                    [html.Div(f"Erreur API ({name}) : {err}", style={"color": "red"})],
-                    _empty_fig("Erreur API"),
-                    _empty_fig("Erreur API"),
-                    _empty_fig("Erreur API"),
-                    _empty_fig("Erreur API"),
-                    [],
-                    [],
-                    "⚠️ Erreur API",
-                )
+        err = _has_error(overview, products, suppliers, margins, trend)
+        if err:
+            msg = f"Erreur API : {err}"
+            return (
+                [html.Div(msg, style={"color": "red", "textAlign": "center"})],
+                *[_empty_fig("Erreur API")] * 4,
+                [],
+                [],
+                "⚠️ Erreur API",
+            )
 
-        # --- KPI Cards
-        total_sales = overview.get("total_sales", 0.0)
-        total_margin = overview.get("total_margin", 0.0)
-        margin_rate = overview.get("margin_rate", 0.0)
-
+        # === KPI Cards ===
         kpis = html.Div(
             [
-                _kpi_card("Chiffre d'affaires total (€)", _fmt_number(total_sales, 0), "#2563eb"),
-                _kpi_card("Marge totale (€)", _fmt_number(total_margin, 0), "#059669"),
-                _kpi_card("Taux de marge (%)", _fmt_number(margin_rate, 1), "#9333ea"),
+                _kpi_card("CA total (€)", _fmt_number(overview.get("total_sales", 0)), "#2563eb"),
+                _kpi_card("Marge totale (€)", _fmt_number(overview.get("total_margin", 0)), "#059669"),
+                _kpi_card("Taux de marge (%)", _fmt_number(overview.get("margin_rate", 1)), "#9333ea"),
             ],
-            className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto my-6",
+            style={
+                "display": "grid",
+                "gridTemplateColumns": "repeat(auto-fit,minmax(220px,1fr))",
+                "gap": "16px",
+                "maxWidth": "1000px",
+                "margin": "16px auto",
+            },
         )
 
-        # --- Top Produits
+        # === Graphiques ===
+        def _fig_if(df, cond, fig):
+            return fig if cond else _empty_fig("Aucune donnée")
+
         df_prod = pd.DataFrame(products.get("products", []))
-        fig_prod = _empty_fig("Aucun produit disponible") if df_prod.empty else px.bar(
+        fig_prod = _fig_if(
             df_prod,
-            x="product_name",
-            y="total_sales",
-            text_auto=".0f",
-            color="total_sales",
-            title="Top 5 Produits par Chiffre d’Affaires",
-            color_continuous_scale="Blues",
-            labels={"product_name": "Produit", "total_sales": "Ventes (€)"},
-        ).update_layout(template="plotly_white", title_x=0.5, height=400)
+            not df_prod.empty and {"product_name", "total_sales"} <= set(df_prod.columns),
+            px.bar(
+                df_prod,
+                x="product_name",
+                y="total_sales",
+                text_auto=".0f",
+                color="total_sales",
+                color_continuous_scale="Blues",
+                title="Top 5 Produits par Chiffre d’Affaires",
+                labels={"product_name": "Produit", "total_sales": "Ventes (€)"},
+            ).update_layout(template="plotly_white", title_x=0.5, height=400),
+        )
 
-        # --- Top Fournisseurs
         df_supp = pd.DataFrame(suppliers.get("suppliers", []))
-        fig_supp = _empty_fig("Aucun fournisseur disponible") if df_supp.empty else px.pie(
+        fig_supp = _fig_if(
             df_supp,
-            names="supplier_name",
-            values="total_sales",
-            title="Top 5 Fournisseurs (CA total)",
-            hole=0.4,
-        ).update_layout(template="plotly_white", title_x=0.5, height=400)
+            not df_supp.empty and {"supplier_name", "total_sales"} <= set(df_supp.columns),
+            px.pie(
+                df_supp,
+                names="supplier_name",
+                values="total_sales",
+                title="Top 5 Fournisseurs (CA total)",
+                hole=0.4,
+            ).update_layout(template="plotly_white", title_x=0.5, height=400),
+        )
 
-        # ✅ Évolution CA Réel vs Prévisionné (nouveau)
         df_trend = pd.DataFrame(trend.get("trend", []))
-        if not df_trend.empty and {"trend_date", "real_revenue", "predicted_revenue"}.issubset(df_trend.columns):
+        fig_forecast = _empty_fig("Aucune tendance disponible")
+        if not df_trend.empty and {"trend_date", "real_revenue", "predicted_revenue"} <= set(df_trend.columns):
+            df_trend["trend_date"] = pd.to_datetime(df_trend["trend_date"], errors="coerce")
+            df_trend = df_trend.sort_values("trend_date")
             fig_forecast = px.line(
                 df_trend,
                 x="trend_date",
                 y=["real_revenue", "predicted_revenue"],
                 markers=True,
                 title="📅 CA Réel vs Prévisionné (30 derniers jours)",
-                labels={"trend_date": "Date", "value": "Chiffre d'affaires (€)", "variable": "Type"},
-            )
-            fig_forecast.update_layout(template="plotly_white", title_x=0.5, height=480)
-        else:
-            fig_forecast = _empty_fig("Aucune donnée de tendance disponible")
+                labels={"trend_date": "Date", "value": "CA (€)", "variable": "Type"},
+            ).update_layout(template="plotly_white", title_x=0.5, height=480, legend_title_text="")
 
-        # --- Vue globale (margins)
         df_global = pd.DataFrame(margins.get("margins", []))
-        if df_global.empty:
-            fig_global = _empty_fig("Aucune donnée disponible")
-            table_data, table_cols = [], []
-        else:
+        fig_global = _empty_fig("Aucune donnée disponible")
+        table_data, table_cols = [], []
+        if not df_global.empty and "total_sales" in df_global.columns:
             df_top = df_global.sort_values("total_sales", ascending=False).head(20)
             fig_global = px.bar(
                 df_top,
                 x="product_name",
                 y="total_sales",
-                color="store_id",
+                color="store_id" if "store_id" in df_top.columns else None,
                 text_auto=".0f",
-                title="CA par produit et par magasin (Top 20)",
+                title="CA par produit et magasin (Top 20)",
                 labels={"product_name": "Produit", "total_sales": "Ventes (€)", "store_id": "Magasin"},
-            )
-            fig_global.update_layout(template="plotly_white", title_x=0.5, height=520)
-
-            # --- Tableau
-            cols = [{"name": c.replace("_", " ").title(), "id": c} for c in df_global.columns]
+            ).update_layout(template="plotly_white", title_x=0.5, height=520)
+            table_cols = [{"name": c.replace("_", " ").title(), "id": c} for c in df_global.columns]
             table_data = df_global.to_dict("records")
-            table_cols = cols
 
         return (
             kpis,
@@ -337,5 +308,26 @@ def layout(app):
             fig_global,
             table_data,
             table_cols,
-            "Dernière mise à jour : maintenant",
+            "Dernière mise à jour : à l’instant ✅",
         )
+
+
+# ============================================================
+# 🔗 Intégration avec main.py (template + callbacks)
+# ============================================================
+def register_layout(app):
+    """
+    Fixe le layout une seule fois en l’enveloppant avec le template unifié
+    (sidebar + header), puis enregistre les callbacks.
+    """
+    app.layout = apply_base_template(
+        content=layout_content(),
+        title="📊 Overview",
+        subtitle="Vue globale (CA, marges, tendances)",
+    )
+    register_callbacks(app)
+
+
+# Compat descendante
+def layout(app):
+    register_layout(app)

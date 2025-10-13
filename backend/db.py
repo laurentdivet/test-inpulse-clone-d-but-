@@ -2,12 +2,12 @@
 # -*- coding: utf-8 -*-
 """
 ===============================================================
-📦 Module : backend/db.py
+📦 Module : backend/db.py (Phase 9.15-stable)
 ---------------------------------------------------------------
 Connexion MySQL robuste via SQLAlchemy, avec fallback automatique :
 - Tente d’abord sur l’hôte déclaré (ex: "db" pour Docker)
 - Si échec, bascule automatiquement sur "localhost"
-- Fournit une fonction utilitaire `get_engine()` pour les tests
+- Fournit une fonction utilitaire `get_engine()` et `init_db()`
 ===============================================================
 """
 
@@ -138,17 +138,36 @@ def get_db() -> Session:
     finally:
         db.close()
 
+
 # ============================================================
-# 🧪 Initialisation complète du schéma
+# 🚀 Initialisation (appelée au démarrage du backend)
+# ============================================================
+def init_db() -> None:
+    """
+    Vérifie la connexion et affiche la base active.
+    Appelée depuis main.py.
+    """
+    try:
+        with engine.connect() as conn:
+            result = conn.execute(text("SELECT DATABASE()")).scalar()
+            print(f"✅ Connexion à la base réussie : {DB_USER}@{DB_HOST}:{DB_PORT}/{DB_NAME}")
+            print(f"🗃️  Base active : {result}")
+    except Exception as e:
+        print(f"💥 Erreur lors de l’initialisation de la base : {e}")
+        raise
+
+
+# ============================================================
+# 🧪 Initialisation complète du schéma (si exécuté directement)
 # ============================================================
 if __name__ == "__main__":
-    print("🔧 Initialisation du schéma de la base...")
+    print("🔧 Initialisation complète du schéma ORM...")
     try:
         import backend.models
         for _, module_name, _ in pkgutil.iter_modules(backend.models.__path__):
             importlib.import_module(f"backend.models.{module_name}")
 
         Base.metadata.create_all(bind=engine)
-        print(f"✅ Base initialisée avec succès sur : {DB_NAME}")
+        print(f"✅ Schéma ORM créé avec succès sur la base : {DB_NAME}")
     except Exception as e:
-        print(f"💥 Erreur d’initialisation de la base : {e}")
+        print(f"💥 Erreur d’initialisation du schéma : {e}")

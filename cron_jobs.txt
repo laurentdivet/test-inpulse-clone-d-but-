@@ -1,0 +1,23 @@
+# ============================================================
+# 🕓 Inpulse-AI Clone — Cron Jobs Schedule
+# ------------------------------------------------------------
+# Planification automatique des pipelines :
+#   ⏰ hourly        → toutes les heures
+#   🔁 incremental   → toutes les 6 heures
+#   🌙 nightly       → chaque nuit à 3h
+# ============================================================
+
+# === Variables globales ===
+SHELL=/bin/bash
+MAILTO=""
+PROJECT_ROOT=/Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone
+PATH=/usr/local/bin:/usr/bin:/bin
+
+# === ⏰ Hourly — toutes les heures ===
+0 * * * * cd $PROJECT_ROOT && bash backend/scripts/cron/cron_run_hourly.sh >> backend/logs/cron_hourly.log 2>&1
+
+# === 🔁 Incremental — toutes les 6h (00h, 06h, 12h, 18h) ===
+0 */6 * * * cd $PROJECT_ROOT && bash backend/scripts/cron/cron_run_incremental.sh >> backend/logs/cron_incremental.log 2>&1
+
+# === 🌙 Nightly — tous les jours à 3h du matin ===
+0 3 * * * cd $PROJECT_ROOT && bash backend/scripts/cron/cron_run_nightly.sh >> backend/logs/cron_nightly.log 2>&1

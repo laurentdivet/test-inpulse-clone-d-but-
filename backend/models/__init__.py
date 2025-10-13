@@ -9,19 +9,19 @@ pour le backend Inpulse-AI Clone / Délice’Go.
 
 🎯 Objectifs :
 - Charger tous les modèles ORM dans un registre unique (Base.metadata)
-- Éviter tout doublon de classe (notamment PipelineRun)
-- Servir de point d’import fiable pour Alembic et les scripts backend
+- Éviter tout doublon de classe (notamment PipelineRun / Customer)
+- Servir de point d’import fiable pour Alembic, validate_schema.py
+  et tous les scripts backend.
 ============================================================
 """
 
 from backend.db import Base
 
 # ============================================================
-# ⚙️ Import explicite et ordonné des modèles ORM
+# ⚙️ IMPORTS ORDONNÉS DES MODÈLES ORM
 # ============================================================
-# Chaque modèle est importé depuis son module dédié.
-# Cela garantit un seul enregistrement par classe ORM
-# et assure un comportement prévisible pour Alembic.
+# Chaque modèle est importé une seule fois depuis son module dédié.
+# Cela garantit la stabilité d’Alembic et évite les conflits ORM.
 
 # --- Utilisateurs & exécutions de pipeline ---
 from backend.models.user import User
@@ -30,8 +30,8 @@ from backend.models.pipeline_run import PipelineRun  # ✅ modèle corrigé (run
 # --- Points de vente ---
 from backend.models.store import Store
 
-# --- Commandes, clients & ventes ---
-from backend.models.customer import Customer
+# --- Commandes, clients & ventes internes ---
+from backend.models.customer import Customer  # ✅ modèle harmonisé (actif/inactif, total_spent, etc.)
 from backend.models.orders import Order
 from backend.models.order_items import OrderItem
 from backend.models.sales import Sale
@@ -39,9 +39,9 @@ from backend.models.sales import Sale
 # --- Prévisions de ventes ---
 try:
     from backend.models.sales_forecast import SalesForecast
-    from backend.models.forecast_detail import ForecastDetail  # ✅ nom singulier, cohérent avec fichier
+    from backend.models.forecast_detail import ForecastDetail
 except ImportError as e:
-    print(f"⚠️  Import partiel des modèles de prévision : {e}")
+    print(f"⚠️ Import partiel des modèles de prévision : {e}")
     SalesForecast = None
     ForecastDetail = None
 
@@ -61,9 +61,16 @@ from backend.models.purchase import Purchase
 # --- Données météo ---
 from backend.models.weather_data import WeatherData
 
+# --- Espace client (API publique) ---
+from backend.models.customer_order import CustomerOrder
+from backend.models.customer_order_item import CustomerOrderItem
+from backend.models.delivery_slot import DeliverySlot
+
 # ============================================================
-# 🧩 Registre global exporté
+# 🧩 EXPORT GLOBAL DES MODÈLES
 # ============================================================
+# Chaque nom exporté doit correspondre à une classe ORM réelle.
+# Cela permet un import unique et lisible depuis Alembic, scripts ou tests.
 
 __all__ = [
     # Base
@@ -73,11 +80,12 @@ __all__ = [
     "PipelineRun",
     # Points de vente
     "Store",
-    # Commandes & ventes
+    # Commandes & ventes internes
     "Customer",
     "Order",
     "OrderItem",
     "Sale",
+    # Prévisions
     "SalesForecast",
     "ForecastDetail",
     # Produits & recettes
@@ -93,4 +101,8 @@ __all__ = [
     "Purchase",
     # Données météo
     "WeatherData",
+    # Espace client (public)
+    "CustomerOrder",
+    "CustomerOrderItem",
+    "DeliverySlot",
 ]

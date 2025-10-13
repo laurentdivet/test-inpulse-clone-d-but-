@@ -2,12 +2,12 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Script : validate_schema.py  (v1.1-schema-stable)
+Script : validate_schema.py  (v1.2-schema-stable)
 ------------------------------------------------------------
 🧠 Vérification complète du schéma SQLAlchemy ↔ MySQL
 Inspiré du comportement de validation interne d’Inpulse.ai.
 
-✅ Compare les tables, colonnes et index ORM ↔ DB
+✅ Compare tables, colonnes, index ET contraintes uniques ORM ↔ DB
 💾 Option --export-json pour CI/CD
 🤫 Option --quiet pour sorties minimales
 
@@ -30,17 +30,17 @@ from typing import Tuple, List, Dict, Any
 
 from sqlalchemy import inspect, Table
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.schema import UniqueConstraint, Index
 from dotenv import load_dotenv
-
 
 # ============================================================
 # ⚙️ Préparation environnement
 # ============================================================
 sys.dont_write_bytecode = True
 
-CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))           # backend/scripts
-BACKEND_DIR = os.path.dirname(CURRENT_DIR)                         # backend
-PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))    # racine projet
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+BACKEND_DIR = os.path.dirname(CURRENT_DIR)
+PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))
 
 for path in (BACKEND_DIR, PROJECT_ROOT):
     if path not in sys.path:
@@ -56,17 +56,14 @@ elif os.path.exists(dotenv_root):
     load_dotenv(dotenv_root)
     dotenv_used = dotenv_root
 
-
 # ============================================================
 # 🩹 Patch SQLAlchemy : autoriser la redéclaration de tables
-# (utile quand les modules sont rechargés plusieurs fois)
 # ============================================================
 _original_new = Table.__new__
 def _patched_new(cls, *args, **kwargs):
     kwargs.setdefault("extend_existing", True)
     return _original_new(cls, *args, **kwargs)
 Table.__new__ = _patched_new
-
 
 # ============================================================
 # 🎨 Couleurs terminal
@@ -81,12 +78,11 @@ else:
     RESET = "\033[0m"
     BOLD = "\033[1m"
 
-
 # ============================================================
 # 🧠 Normalisation des types MySQL ↔ ORM
 # ============================================================
 _type_varchar_re = re.compile(r"^varchar\((\d+)\)", re.I)
-_type_numeric_re = re.compile(r"^(?:decimal|numeric|float|double)", re.I)
+_type_numeric_re = re.compile(r"^(decimal|numeric|float|double)", re.I)
 _type_tinyint_re = re.compile(r"^tinyint(?:\((\d+)\))?$", re.I)
 
 def _strip_collation(t: str) -> str:
@@ -101,10 +97,7 @@ def _varchar_len(t: str) -> int | None:
 
 def _is_tinyint_one(t: str) -> bool:
     m = _type_tinyint_re.match(t)
-    if not m:
-        return False
-    size = m.group(1)
-    return (size is None) or (size and int(size) == 1)
+    return bool(m) and (m.group(1) is None or int(m.group(1)) == 1)
 
 def _is_bool_equiv(a: str, b: str) -> bool:
     a, b = _normalize(a), _normalize(b)
@@ -113,21 +106,15 @@ def _is_bool_equiv(a: str, b: str) -> bool:
 def types_equivalent(orm: str, db: str) -> bool:
     """Détermine si deux types sont logiquement équivalents (tolérance MySQL)."""
     o, d = _normalize(orm), _normalize(db)
-    # bool
     if _is_bool_equiv(o, d):
         return True
-    # numériques (decimal/numeric/float/double)
     if _type_numeric_re.match(o) and _type_numeric_re.match(d):
         return True
-    # varchar longueur exacte
     if o.startswith("varchar(") and d.startswith("varchar("):
         return _varchar_len(o) == _varchar_len(d)
-    # datetime/timestamp (on tolère l'équivalence)
     if (o.startswith("datetime") and d.startswith("timestamp")) or (o.startswith("timestamp") and d.startswith("datetime")):
         return True
-    # identiques
     return o == d
-
 
 # ============================================================
 # 🔧 Import du backend
@@ -144,7 +131,6 @@ def load_backend(quiet: bool = False):
         print(f"{RED}💥 Erreur lors du chargement du backend : {e}{RESET}")
         sys.exit(1)
 
-
 # ============================================================
 # 📚 Chargement dynamique des modèles
 # ============================================================
@@ -156,7 +142,6 @@ def load_models(quiet: bool = False):
         print(f"{RED}💥 Impossible de charger {MODELS_PACKAGE} : {e}{RESET}")
         sys.exit(1)
 
-    # Import “best effort” de tous les modules de modèles
     for _, module_name, _ in pkgutil.iter_modules(package.__path__):
         full_name = f"{MODELS_PACKAGE}.{module_name}"
         try:
@@ -165,9 +150,9 @@ def load_models(quiet: bool = False):
             if not quiet:
                 print(f"{YELLOW}⚠️  Erreur import modèle {full_name} : {e}{RESET}")
 
-
 # ============================================================
 # 🔍 Comparaisons ORM ↔ DB
+#   (index normaux + contraintes uniques, sans faux positifs)
 # ============================================================
 def compare_columns(table_name, insp, model_table) -> Tuple[List[str], List[str], List[Tuple[str, str, str]]]:
     try:
@@ -186,46 +171,111 @@ def compare_columns(table_name, insp, model_table) -> Tuple[List[str], List[str]
             orm_type, db_type = str(col.type), str(db_cols[name]["type"])
             if not types_equivalent(orm_type, db_type):
                 diffs.append((name, orm_type, db_type))
-
     return missing, extra, diffs
 
-
-def _normalize_index_name(name: str | None) -> str:
+def _normalize_name(name: str | None) -> str:
     return (name or "").lower().strip()
+
+def _orm_expected_index_like_names(model_table: Table) -> set[str]:
+    """
+    Agrège les noms attendus côté ORM :
+      - Index explicitement déclarés (Index)
+      - Contraintes uniques (UniqueConstraint)
+    """
+    expected: set[str] = set()
+    # Index classiques
+    for idx in model_table.indexes:
+        if isinstance(idx, Index):
+            if idx.name:
+                expected.add(_normalize_name(idx.name))
+            else:
+                cols = "_".join(col.name for col in idx.columns)
+                expected.add(_normalize_name(f"idx_{cols}"))
+    # Unique constraints
+    for c in model_table.constraints:
+        if isinstance(c, UniqueConstraint):
+            if c.name:
+                expected.add(_normalize_name(c.name))
+            else:
+                cols = "_".join(col.name for col in c.columns)
+                expected.add(_normalize_name(f"uq_{cols}"))
+    return expected
+
+def _db_existing_index_like_names(insp, table_name: str) -> set[str]:
+    """
+    Agrège les noms existants côté DB :
+      - Index (STATISTICS)
+      - Contraintes uniques (INFORMATION_SCHEMA.TABLE_CONSTRAINTS + KEY_COLUMN_USAGE)
+    """
+    names: set[str] = set()
+    try:
+        # Index non-uniques/uniques (MySQL renvoie tous via STATISTICS)
+        for idx in insp.get_indexes(table_name):
+            names.add(_normalize_name(idx.get("name")))
+    except SQLAlchemyError:
+        pass
+
+    # Unique constraints explicitement nommées (si supporté)
+    try:
+        for uc in insp.get_unique_constraints(table_name):
+            names.add(_normalize_name(uc.get("name")))
+    except Exception:
+        pass
+
+    return names
+
+def _normalize_index_name(name: str) -> str | None:
+    """
+    Ignore les index de support des FK et autres cas qui génèrent des faux positifs :
+      - Noms commençant par 'fk_' (contraintes étrangères)
+      - Noms terminant par '_id' (index auto-créés par MySQL pour FK)
+      - Noms contenant 'foreign'
+    Renvoie None si l'index doit être ignoré dans la comparaison.
+    """
+    if not name:
+        return None
+    n = name.lower().strip()
+    if n.startswith("fk_") or n.endswith("_id") or "foreign" in n:
+        return None
+    return n
 
 def compare_indexes(table_name, insp, model_table) -> Tuple[List[str], List[str]]:
     """
-    Compare les noms d'index (avec tolérance sur la génération auto).
-    - ORM : idx.name ou fallback "idx_<cols>"
-    - DB  : noms réels retournés par MySQL
+    Compare les noms d’index ET de unique constraints (ORM ↔ DB).
+    Réduit fortement les faux positifs :
+      - Ignore les index/contraintes FK (fk_*, *_id)
+      - Ignore les uniques 'uq_*' supplémentaires quand une UniqueConstraint ORM existe
     """
     try:
-        db_idx = { _normalize_index_name(i["name"]) for i in insp.get_indexes(table_name) }
+        db_raw = _db_existing_index_like_names(insp, table_name)
     except SQLAlchemyError as e:
         print(f"{RED}💥 Lecture index échouée pour {table_name}: {e}{RESET}")
         return [], []
 
-    orm_idx_names: set[str] = set()
-    for idx in model_table.indexes:
-        if idx.name:
-            orm_idx_names.add(_normalize_index_name(idx.name))
-        else:
-            cols = "_".join(col.name for col in idx.columns)
-            orm_idx_names.add(_normalize_index_name(f"idx_{cols}"))
+    # Normalise/filtre les noms DB pour ignorer les index FK implicites
+    db_names = {n for n in (_normalize_index_name(x) for x in db_raw) if n}
 
-    # Tolérance : si MySQL a renommé un index unique avec un nom auto, on tente de le mapper
-    # -> Dans ce script, on ne refait pas le mapping par colonnes (coûteux) : on reste simple.
-    missing_in_db = sorted(orm_idx_names - db_idx)
-    extra_in_db = sorted(db_idx - orm_idx_names)
+    # Attendus côté ORM
+    orm_expected_raw = _orm_expected_index_like_names(model_table)
+    orm_expected = {n for n in (_normalize_index_name(x) for x in orm_expected_raw) if n}
+
+    missing_in_db = sorted(orm_expected - db_names)
+    extra_in_db = sorted(db_names - orm_expected)
+
+    # Heuristique de nettoyage des faux positifs pour uniques auto-nommés
+    if extra_in_db:
+        has_orm_unique = any(isinstance(c, UniqueConstraint) for c in model_table.constraints)
+        if has_orm_unique:
+            extra_in_db = [n for n in extra_in_db if not n.startswith("uq_")]
+
     return missing_in_db, extra_in_db
-
 
 # ============================================================
 # 🚀 Fonction principale
 # ============================================================
 def main(export_json: bool = False, quiet: bool = False) -> int:
-    engine, Base = load_backend(quiet=quiet)
-    load_models(quiet=quiet)
+    engine, Base = load_backend(quiet)
+    load_models(quiet)
 
     insp = inspect(engine)
     db_tables = set(insp.get_table_names())
@@ -248,16 +298,13 @@ def main(export_json: bool = False, quiet: bool = False) -> int:
             print(f"{RED}❌ Tables manquantes :{RESET} {', '.join(sorted(missing_in_db))}")
         else:
             print(f"{GREEN}✅ Toutes les tables ORM sont présentes en base.{RESET}")
-
         if effective_extra:
             print(f"{YELLOW}⚠️ Tables supplémentaires en base :{RESET} {', '.join(sorted(effective_extra))}")
-
         print(f"\n{BOLD}🔍 Détails des colonnes et index :{RESET}")
         print("-" * 75)
 
     for table_name in sorted(model_tables):
         if table_name not in db_tables:
-            # Déjà signalé dans missing_in_db
             continue
 
         model_table = Base.metadata.tables[table_name]
@@ -275,8 +322,7 @@ def main(export_json: bool = False, quiet: bool = False) -> int:
             "extra_indexes": extra_idx,
         }
 
-        has_diff = any([missing_cols, extra_cols, type_diff, missing_idx, extra_idx])
-        if has_diff:
+        if any([missing_cols, extra_cols, type_diff, missing_idx, extra_idx]):
             divergentes += 1
             if not quiet:
                 print(f"{YELLOW}⚠️ Table {table_name}:{RESET}")
@@ -287,9 +333,9 @@ def main(export_json: bool = False, quiet: bool = False) -> int:
                 for col, orm_t, db_t in type_diff:
                     print(f"   🔄 {col}: ORM={orm_t} vs DB={db_t}")
                 if missing_idx:
-                    print(f"   📌 Index manquants : {missing_idx}")
+                    print(f"   📌 Index/uniques manquants : {missing_idx}")
                 if extra_idx:
-                    print(f"   🧹 Index en trop : {extra_idx}")
+                    print(f"   🧹 Index/uniques en trop : {extra_idx}")
         else:
             conformes += 1
             if not quiet:
@@ -297,7 +343,6 @@ def main(export_json: bool = False, quiet: bool = False) -> int:
 
         results[table_name] = table_result
 
-    # --- Résumé global ---
     health_score = round((conformes / total_tables) * 100, 1) if total_tables else 0
     exit_code = 0 if health_score >= 99.9 and not missing_in_db else 1
 
@@ -319,7 +364,6 @@ def main(export_json: bool = False, quiet: bool = False) -> int:
         os.makedirs(export_dir, exist_ok=True)
         filename = f"schema_audit_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.json"
         filepath = os.path.join(export_dir, filename)
-
         try:
             with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(
@@ -347,7 +391,6 @@ def main(export_json: bool = False, quiet: bool = False) -> int:
 
     return exit_code
 
-
 # ============================================================
 # 🧪 CLI
 # ============================================================
@@ -356,5 +399,4 @@ if __name__ == "__main__":
     parser.add_argument("--export-json", action="store_true", help="Exporte les résultats dans backend/exports/")
     parser.add_argument("--quiet", action="store_true", help="Sorties minimales (utile CI/CD)")
     args = parser.parse_args()
-    code = main(export_json=args.export_json, quiet=args.quiet)
-    sys.exit(code)
+    sys.exit(main(export_json=args.export_json, quiet=args.quiet))

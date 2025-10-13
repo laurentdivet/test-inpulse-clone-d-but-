@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🧩 Modèle : PipelineRun (version monitoring harmonisée)
+🧩 Modèle : PipelineRun (version monitoring harmonisée ✅)
 ------------------------------------------------------------
 Journalise chaque exécution complète du pipeline Inpulse-AI Clone :
 - Préparation du dataset
@@ -10,9 +10,9 @@ Journalise chaque exécution complète du pipeline Inpulse-AI Clone :
 - Génération des prédictions
 - Insertion et rafraîchissement des dashboards
 
-Ce modèle alimente le monitoring du pipeline :
+Ce modèle alimente le monitoring :
   - Cron Health
-  - Alertes (Slack/Discord/Email)
+  - Alertes (Slack / Discord / Email)
   - Tableaux de bord de performance
 ============================================================
 """
@@ -20,7 +20,7 @@ Ce modèle alimente le monitoring du pipeline :
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.db import Base
 
 
@@ -99,30 +99,42 @@ class PipelineRun(Base):
     # ============================================================
 
     start_time: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(timezone=True),
         nullable=False,
-        server_default=func.current_timestamp(),
+        server_default=func.now(),
         comment="Horodatage de début d’exécution du pipeline",
     )
 
     end_time: Mapped[sa.DateTime | None] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(timezone=True),
         nullable=True,
         comment="Horodatage de fin d’exécution du pipeline (si terminé)",
     )
 
     created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(timezone=True),
         nullable=False,
-        server_default=func.current_timestamp(),
+        server_default=func.now(),
         comment="Date de création de l’enregistrement",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         comment="Dernière mise à jour automatique du run",
+    )
+
+    # ============================================================
+    # 🔗 Relations ORM
+    # ============================================================
+
+    alerts: Mapped[list["AlertLog"]] = relationship(
+        "AlertLog",
+        back_populates="pipeline_run",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        doc="Alertes ou erreurs associées à ce run de pipeline.",
     )
 
     # ============================================================
@@ -130,7 +142,7 @@ class PipelineRun(Base):
     # ============================================================
 
     def mark_running(self, session):
-        """Met à jour le statut du run à RUNNING."""
+        """Marque le run comme en cours d’exécution."""
         self.status = "RUNNING"
         self.start_time = func.now()
         session.add(self)
@@ -146,7 +158,18 @@ class PipelineRun(Base):
         session.add(self)
         session.commit()
 
-    def as_dict(self):
+    def log_alert(self, session, level: str, message: str):
+        """
+        Crée une alerte liée à ce run.
+        Exemple : self.log_alert(session, 'ERROR', 'Échec de prédiction')
+        """
+        from backend.models.alert_log import AlertLog  # import local pour éviter les boucles
+        alert = AlertLog(pipeline_run_id=self.id, level=level, message=message)
+        session.add(alert)
+        session.commit()
+        return alert
+
+    def as_dict(self) -> dict:
         """Retourne un dictionnaire sérialisable du run."""
         return {
             "id": self.id,
@@ -167,7 +190,6 @@ class PipelineRun(Base):
     # ============================================================
 
     def __repr__(self) -> str:
-        """Affichage lisible dans les logs, CLI et tests."""
         return (
             f"<PipelineRun(id={self.id}, run_type='{self.run_type}', "
             f"status='{self.status}', triggered_by='{self.triggered_by}', "

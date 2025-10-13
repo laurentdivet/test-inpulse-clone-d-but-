@@ -68,6 +68,10 @@ cp "${LOG_FILE}" "${LATEST_LOG}" 2>/dev/null || true
 find "${LOG_DIR}" -type f -name "pipeline_hourly_*.log" -mtime +7 -delete || true
 echo "🧹 Rotation des logs terminée." | tee -a "${LOG_FILE}"
 echo "📁 Logs disponibles dans : ${LOG_DIR}" | tee -a "${LOG_FILE}"
+# === Health check routes (API structure)
+bash backend/scripts/check_routes_health.sh >> backend/logs/cron_routes_health.log 2>&1
+# === Génération du rapport de supervision du pipeline ===
+PYTHONPATH="$BASE_DIR" python3 "$BASE_DIR/backend/scripts/monitor_pipeline_status.py" >> "$BASE_DIR/backend/logs/monitoring.log" 2>&1
 
 # === 🏁 Résumé final ===
 echo "🏁 Fin du job horaire : $(date '+%Y-%m-%d %H:%M:%S')" | tee -a "${LOG_FILE}"

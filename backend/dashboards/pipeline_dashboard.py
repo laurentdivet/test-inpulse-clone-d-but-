@@ -2,215 +2,293 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Dashboard : Monitoring du pipeline - Inpulse-AI Clone
+⚙️ Dashboard : Monitoring du pipeline – Inpulse-AI Clone (Phase 9.15 stable)
 ------------------------------------------------------------
-Consomme l'API REST :
- - GET {API_BASE}/api/pipeline/
- - GET {API_BASE}/api/pipeline/stats
-
-Fonctionnalités :
- - KPIs (total runs, taux de succès, durée moyenne)
- - Courbe des durées par exécution (line chart)
- - Tableau des runs (statut, type, start/end, durée)
- - Auto-refresh 60s + bouton Actualiser
- - Tolérance aux données manquantes (NULL/vides)
+Version unifiée (sans auto-refresh) :
+ - KPIs (total runs, taux de succès, durée moyenne, dernier échec)
+ - Graphique des durées par exécution
+ - Tableau des runs
+ - Rafraîchissement manuel uniquement
 ============================================================
 """
 
 import os
+from typing import Any, Dict, Tuple
 import requests
 import pandas as pd
 import plotly.express as px
 from dash import html, dcc, dash_table
 from dash.dependencies import Input, Output
 
+# ============================================================
+# 🔧 Configuration
+# ============================================================
 API_BASE = os.getenv("API_BASE_URL", "http://127.0.0.1:8000")
 PIPELINE_API = f"{API_BASE}/api/pipeline"
-TIMEOUT = 7  # s
+TIMEOUT = 8  # secondes
 
 
-# --------------------------
-# Helpers
-# --------------------------
-def _safe_get(url: str, params: dict | None = None):
+# ============================================================
+# 🧩 Helpers
+# ============================================================
+def _safe_get(url: str) -> Dict[str, Any]:
+    """Appel HTTP GET sécurisé avec gestion d’erreurs."""
     try:
-        r = requests.get(url, params=params, timeout=TIMEOUT)
+        r = requests.get(url, timeout=TIMEOUT)
         r.raise_for_status()
         return r.json()
     except Exception as e:
-        return {"__error__": str(e)}
+        return {"__error__": f"{e.__class__.__name__}: {e}"}
 
-def _kpi_card(title: str, value: str, color: str):
+
+def _kpi_card(title: str, value: str, color: str) -> html.Div:
+    """Carte KPI stylisée."""
     return html.Div(
         [
-            html.H3(title, className="font-bold"),
-            html.H2(value, style={"color": color})
+            html.H4(title, style={"color": "#555", "fontWeight": "bold", "margin": 0}),
+            html.H2(value, style={"color": color, "marginTop": "6px", "marginBottom": 0}),
         ],
-        className="bg-white shadow-md rounded-xl p-4 text-center"
+        style={
+            "background": "white",
+            "boxShadow": "0 2px 8px rgba(0,0,0,0.08)",
+            "borderRadius": "12px",
+            "padding": "14px",
+            "textAlign": "center",
+        },
     )
 
 
-# --------------------------
-# Layout + Callbacks
-# --------------------------
-def layout(app):
-    """
-    Initialise le layout + callbacks du dashboard 'pipeline'.
-    """
-    app.layout = html.Div(
-        [
-            html.H1(
-                "⚙️ Monitoring du Pipeline",
-                style={"textAlign": "center", "marginTop": "24px", "fontWeight": "bold"},
-            ),
+def _empty_fig(title: str):
+    """Graphique vide (placeholder)."""
+    fig = px.scatter(title=title)
+    fig.update_layout(template="plotly_white", title_x=0.5, height=380)
+    return fig
 
-            # Contrôles
-            html.Div(
-                [
-                    html.Button("🔁 Actualiser", id="pipe-refresh", n_clicks=0,
-                                className="p-2 bg-blue-600 text-white rounded"),
-                    dcc.Interval(id="pipe-interval", interval=60_000, n_intervals=0),
-                    html.Span(id="pipe-last-update", style={"marginLeft": "12px", "color": "#555"}),
-                ],
-                style={"display": "flex", "gap": "12px", "justifyContent": "center", "margin": "12px 0"}
-            ),
 
-            # KPI cards
-            dcc.Loading(
-                id="pipe-kpi-loading",
-                type="circle",
-                children=html.Div(id="pipe-kpis"),
-            ),
+def _fmt_number(x: Any, decimals: int = 0) -> str:
+    """Format lisible pour les nombres."""
+    try:
+        if x is None:
+            return "—"
+        x = float(x)
+        fmt = f"{{:,.{decimals}f}}".replace(",", " ")
+        return fmt.format(x)
+    except Exception:
+        return str(x)
 
-            # Graph durées
-            dcc.Loading(
-                id="pipe-graph-loading",
-                type="circle",
-                children=html.Div(
-                    dcc.Graph(id="pipe-duration-graph"),
+
+# ============================================================
+# 🧱 Layout
+# ============================================================
+def layout_content():
+    """Contenu principal du dashboard pipeline."""
+    return [
+        html.Div(
+            [
+                html.Button(
+                    "🔁 Actualiser les données",
+                    id="pipe-refresh",
+                    n_clicks=0,
                     style={
-                        "maxWidth": "1100px",
-                        "margin": "20px auto",
-                        "padding": "20px",
-                        "backgroundColor": "#f9fafb",
-                        "borderRadius": "12px",
-                        "boxShadow": "0 2px 10px rgba(0,0,0,0.08)",
+                        "padding": "8px 14px",
+                        "background": "#2563eb",
+                        "color": "white",
+                        "border": "none",
+                        "borderRadius": "8px",
+                        "cursor": "pointer",
                     },
                 ),
-            ),
+                html.Span(id="pipe-last-update", style={"marginLeft": "12px", "color": "#555"}),
+            ],
+            style={
+                "display": "flex",
+                "gap": "12px",
+                "justifyContent": "center",
+                "alignItems": "center",
+                "margin": "12px 0",
+            },
+        ),
 
-            # Tableau des runs
-            dcc.Loading(
-                id="pipe-table-loading",
-                type="circle",
-                children=html.Div(
-                    [
-                        html.H3("📋 Détails des derniers runs", style={"textAlign": "center"}),
-                        dash_table.DataTable(
-                            id="pipe-table",
-                            page_size=10,
-                            sort_action="native",
-                            filter_action="native",
-                            style_table={"margin": "20px auto", "overflowX": "auto", "maxWidth": "1100px"},
-                            style_cell={"textAlign": "center", "padding": "8px"},
-                            style_header={"backgroundColor": "#2563eb", "color": "white", "fontWeight": "bold"},
-                            style_data_conditional=[
-                                {"if": {"filter_query": '{status} = "failed"'}, "color": "red", "fontWeight": "bold"},
-                                {"if": {"filter_query": '{status} = "success"'}, "color": "green", "fontWeight": "bold"},
-                            ],
-                        ),
-                    ],
-                    style={"marginBottom": "40px"},
-                ),
+        dcc.Loading(id="pipe-kpi-loading", type="circle", children=html.Div(id="pipe-kpis")),
+
+        dcc.Loading(
+            type="circle",
+            children=html.Div(
+                dcc.Graph(id="pipe-duration-graph"),
+                style={
+                    "maxWidth": "1100px",
+                    "margin": "20px auto",
+                    "padding": "20px",
+                    "backgroundColor": "#f9fafb",
+                    "borderRadius": "12px",
+                    "boxShadow": "0 2px 10px rgba(0,0,0,0.08)",
+                },
             ),
+        ),
+
+        dcc.Loading(
+            type="circle",
+            children=html.Div(
+                [
+                    html.H3("📋 Détails des derniers runs", style={"textAlign": "center"}),
+                    dash_table.DataTable(
+                        id="pipe-table",
+                        page_size=10,
+                        sort_action="native",
+                        filter_action="native",
+                        style_table={"margin": "20px auto", "overflowX": "auto", "maxWidth": "1100px"},
+                        style_cell={"textAlign": "center", "padding": "8px", "fontSize": "13px"},
+                        style_header={"backgroundColor": "#2563eb", "color": "white", "fontWeight": "bold"},
+                        style_data_conditional=[
+                            {"if": {"filter_query": '{status} = "failed"'}, "color": "red", "fontWeight": "bold"},
+                            {"if": {"filter_query": '{status} = "success"'}, "color": "green", "fontWeight": "bold"},
+                        ],
+                        data=[],
+                        columns=[],
+                    ),
+                ],
+                style={"marginBottom": "40px"},
+            ),
+        ),
+    ]
+
+
+def _initial_placeholders():
+    """État initial avant premier clic."""
+    kpis = html.Div(
+        [
+            _kpi_card("Total runs", "—", "#2563eb"),
+            _kpi_card("Taux de succès (%)", "—", "#059669"),
+            _kpi_card("Durée moyenne (s)", "—", "#9333ea"),
+            _kpi_card("Dernier échec", "—", "#dc2626"),
         ],
-        style={"fontFamily": "system-ui, sans-serif", "backgroundColor": "#fff", "minHeight": "100vh"},
+        style={
+            "display": "grid",
+            "gridTemplateColumns": "repeat(auto-fit,minmax(220px,1fr))",
+            "gap": "16px",
+            "maxWidth": "1000px",
+            "margin": "16px auto",
+        },
     )
+    return kpis, _empty_fig("Aucune exécution disponible"), [], [], "Clique sur « Actualiser les données » pour charger les runs ⏵"
 
-    # ============================
-    # Callback principal
-    # ============================
+
+# ============================================================
+# 🔄 Callbacks
+# ============================================================
+def register_callbacks(app):
     @app.callback(
         Output("pipe-kpis", "children"),
         Output("pipe-duration-graph", "figure"),
         Output("pipe-table", "data"),
         Output("pipe-table", "columns"),
         Output("pipe-last-update", "children"),
-        Input("pipe-interval", "n_intervals"),
         Input("pipe-refresh", "n_clicks"),
-        prevent_initial_call=False,
+        prevent_initial_call=True,
     )
-    def update_pipeline_dashboard(_tick, _clicks):
-        # 1) Appels API
+    def update_pipeline_dashboard(_clicks) -> Tuple[Any, ...]:
+        # 1️⃣ Appels API
         stats = _safe_get(f"{PIPELINE_API}/stats")
         runs = _safe_get(f"{PIPELINE_API}/")
 
-        # Gestion erreurs API
-        if "__error__" in runs:
-            err = runs["__error__"]
-            kpis_children = [html.Div(f"Erreur runs: {err}", style={"color": "red"})]
-            fig = px.scatter(title="Erreur chargement données")
-            return kpis_children, fig, [], [], "⚠️ Erreur API"
+        # Gestion erreurs
+        for name, payload in {"stats": stats, "runs": runs}.items():
+            if "__error__" in payload:
+                msg = payload["__error__"]
+                return (
+                    [html.Div(f"Erreur {name}: {msg}", style={"color": "red"})],
+                    _empty_fig("Erreur API"),
+                    [],
+                    [],
+                    "⚠️ Erreur API",
+                )
 
-        if "__error__" in stats:
-            # Fallback minimal si /stats indispo
-            stats = {"total_runs": 0, "success_rate": 0.0, "avg_duration_sec": 0.0, "last_failure": None}
-
-        # 2) KPIs
+        # 2️⃣ KPI Cards
         total_runs = int(stats.get("total_runs") or 0)
         success_rate = float(stats.get("success_rate") or 0.0)
         avg_duration = float(stats.get("avg_duration_sec") or 0.0)
-        last_failure = stats.get("last_failure") or "Aucun"
+        last_failure = stats.get("last_failure") or "—"
 
-        kpis_children = html.Div(
+        kpis = html.Div(
             [
-                _kpi_card("Total runs", f"{total_runs}", "#2563eb"),
-                _kpi_card("Taux de succès", f"{success_rate:.2f}%", "#059669"),
-                _kpi_card("Durée moyenne (s)", f"{avg_duration:.1f}", "#9333ea"),
+                _kpi_card("Total runs", _fmt_number(total_runs), "#2563eb"),
+                _kpi_card("Taux de succès (%)", _fmt_number(success_rate, 1), "#059669"),
+                _kpi_card("Durée moyenne (s)", _fmt_number(avg_duration, 1), "#9333ea"),
+                _kpi_card("Dernier échec", last_failure, "#dc2626"),
             ],
-            className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto my-6",
+            style={
+                "display": "grid",
+                "gridTemplateColumns": "repeat(auto-fit,minmax(220px,1fr))",
+                "gap": "16px",
+                "maxWidth": "1000px",
+                "margin": "16px auto",
+            },
         )
 
-        # 3) DataFrame runs
+        # 3️⃣ DataFrame des runs
         df = pd.DataFrame(runs.get("runs", []))
         if df.empty:
-            fig = px.scatter(title="Aucune exécution disponible")
-            return kpis_children, fig, [], [], "—"
+            return kpis, _empty_fig("Aucune exécution disponible"), [], [], "—"
 
-        # Colonnes attendues (sécurise l'affichage)
+        # Colonnes attendues
         expected = ["id", "run_type", "status", "triggered_by", "start_time", "end_time", "duration_sec"]
         for c in expected:
             if c not in df.columns:
                 df[c] = None
 
-        # Typage & tri
-        if "start_time" in df.columns:
-            df["start_time"] = pd.to_datetime(df["start_time"], errors="coerce")
-        if "end_time" in df.columns:
-            df["end_time"] = pd.to_datetime(df["end_time"], errors="coerce")
+        df["start_time"] = pd.to_datetime(df["start_time"], errors="coerce")
+        df["end_time"] = pd.to_datetime(df["end_time"], errors="coerce")
         df = df.sort_values("start_time")
 
-        # 4) Graphique durée vs temps
+        # 4️⃣ Graphique
         fig = px.line(
             df,
             x="start_time",
             y="duration_sec",
             color="status",
             markers=True,
-            title="Durée des exécutions du pipeline (secondes)",
-            labels={"start_time": "Début", "duration_sec": "Durée (s)"},
+            title="⏱️ Durée des exécutions du pipeline (secondes)",
+            labels={"start_time": "Début", "duration_sec": "Durée (s)", "status": "Statut"},
         )
-        fig.update_layout(template="plotly_white", title_x=0.5, height=520, margin=dict(l=40, r=40, t=80, b=40))
+        fig.update_layout(template="plotly_white", title_x=0.5, height=520)
 
-        # 5) Tableau runs (ordre inverse : plus récent en haut)
-        table_df = df.sort_values("start_time", ascending=False).copy()
-        display_cols = ["id", "run_type", "status", "triggered_by", "start_time", "end_time", "duration_sec"]
-        table_df = table_df[display_cols]
-        # Formatage lisible
-        for col in ["start_time", "end_time"]:
-            table_df[col] = table_df[col].dt.strftime("%Y-%m-%d %H:%M:%S").fillna("—")
-        table_df["duration_sec"] = table_df["duration_sec"].map(lambda x: f"{x:.0f}" if pd.notnull(x) else "—")
+        # 5️⃣ Tableau
+        df = df.sort_values("start_time", ascending=False)
+        df["start_time_fmt"] = df["start_time"].dt.strftime("%Y-%m-%d %H:%M:%S").fillna("—")
+        df["end_time_fmt"] = df["end_time"].dt.strftime("%Y-%m-%d %H:%M:%S").fillna("—")
+        df["duration_fmt"] = df["duration_sec"].map(lambda x: f"{x:.0f}" if pd.notnull(x) else "—")
 
-        columns = [{"name": c.replace("_", " ").title(), "id": c} for c in display_cols]
+        display_cols = {
+            "id": "ID",
+            "run_type": "Type",
+            "status": "Statut",
+            "triggered_by": "Déclenché par",
+            "start_time_fmt": "Début",
+            "end_time_fmt": "Fin",
+            "duration_fmt": "Durée (s)",
+        }
 
-        return kpis_children, fig, table_df.to_dict("records"), columns, "Dernière mise à jour : maintenant"
+        table_data = df[list(display_cols.keys())].to_dict("records")
+        columns = [{"name": v, "id": k} for k, v in display_cols.items()]
+
+        return (
+            kpis,
+            fig,
+            table_data,
+            columns,
+            f"Dernière mise à jour : maintenant ✅",
+        )
+
+
+# ============================================================
+# 🔗 Intégration FastAPI/Dash
+# ============================================================
+def register_layout(app):
+    """Appelée par main.py pour initialiser le dashboard pipeline."""
+    app.layout = html.Div(layout_content())
+    register_callbacks(app)
+
+
+# Compat descendante
+def layout(app):
+    register_layout(app)

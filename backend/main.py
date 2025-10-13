@@ -2,11 +2,13 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🚀 Inpulse-AI Clone - Application principale (Phase 7 Stable)
+🚀 Inpulse-AI Clone – Main Application (Phase 10.0 internal/public ready)
 ------------------------------------------------------------
-Fusion FastAPI + Dash pour servir :
- - L’API REST (prévisions, pipeline, dashboard)
- - Les dashboards interactifs Plotly Dash
+Fusion FastAPI + Dash :
+ - API REST (prévisions, pipeline, monitoring, espace client)
+ - Dashboards Plotly Dash
+ - Séparation claire Internal / Public
+ - Initialisation unique (évite effet stroboscopique)
 ============================================================
 """
 
@@ -14,60 +16,35 @@ import os
 import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.wsgi import WSGIMiddleware
 from dotenv import load_dotenv
 from dash import Dash
-from starlette.middleware.wsgi import WSGIMiddleware
-from flask import Flask  # Dash requiert un serveur Flask
-
-# === Imports internes ===
-from backend.api.routers import (
-    forecasts,
-    forecasts_stats,
-    dashboard,
-    pipeline,
-    pipeline_stats,
-)
-from backend.dashboards import (
-    sales_dashboard,
-    pipeline_dashboard,
-    dashboard_overview,
-)
+from backend.api.routers.public import router as public_router app.include_router(public_router)
 
 # ============================================================
-# 🔧 Chargement de l’environnement
+# ⚙️ Initialisation & environnement
 # ============================================================
-BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECT_DIR = os.path.dirname(BACKEND_DIR)
+load_dotenv()
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
-env_loaded = None
-for path in (
-    os.path.join(BACKEND_DIR, ".env"),
-    os.path.join(PROJECT_DIR, ".env"),
-):
-    if os.path.exists(path):
-        load_dotenv(path)
-        env_loaded = path
-        break
+logger.info(f"🔎 Variables d’environnement chargées depuis : {os.path.abspath('.env')}")
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-
-if env_loaded:
-    logging.info(f"🔎 Variables d’environnement chargées depuis : {env_loaded}")
-else:
-    logging.info("⚠️ Aucun .env trouvé, utilisation des variables système.")
+# Connexion base
+from backend.db import init_db
+init_db()
+logger.info("✅ Connexion à la base réussie.")
 
 # ============================================================
-# ⚙️ Création de l’application FastAPI
+# 🚀 Application FastAPI
 # ============================================================
 app = FastAPI(
-    title="Inpulse-AI Clone API",
-    description="API REST + Dashboards (prévisions de ventes et monitoring pipeline)",
-    version="1.0-stable",
+    title="Inpulse-AI Clone",
+    version="10.0-internal-public-ready",
+    description="Backend unifié avec séparation Internal / Public + Dashboards intégrés"
 )
 
-# ============================================================
-# 🌍 CORS
-# ============================================================
+# --- CORS ---
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -77,114 +54,109 @@ app.add_middleware(
 )
 
 # ============================================================
-# 🧩 Enregistrement des routes API REST (immédiat)
+# 🧩 ROUTES API
 # ============================================================
-# ✅ Ces includes doivent être faits directement ici (pas dans startup)
-app.include_router(forecasts.router,       prefix="/api/forecasts", tags=["Forecasts"])
-app.include_router(forecasts_stats.router, prefix="/api/forecasts", tags=["Forecasts Stats"])
-app.include_router(dashboard.router,       prefix="/api/dashboard", tags=["Dashboard"])
-app.include_router(pipeline.router,        prefix="/api/pipeline",  tags=["Pipeline"])
-app.include_router(pipeline_stats.router,  prefix="/api/pipeline",  tags=["Pipeline Stats"])
 
-# ============================================================
-# 📊 Dashboards Plotly Dash
-# ============================================================
-def init_dash(app: FastAPI) -> None:
-    """Monte les applications Dash sur FastAPI via Flask + WSGI."""
-    dash_apps = []
-    assets_dir = os.path.join(BACKEND_DIR, "assets")
-    os.makedirs(assets_dir, exist_ok=True)
+# === INTERNAL (modules internes / backoffice) ===
+from backend.api.internal import (
+    dashboard,
+    forecasts,
+    forecasts_stats,
+    pipeline,
+    pipeline_stats,
+    monitoring,
+)
 
-    # Flask Wrappers
-    flask_overview = Flask("dashboard_overview")
-    flask_sales = Flask("sales_dashboard")
-    flask_pipeline = Flask("pipeline_dashboard")
+# Modules internes additionnels (hérités de l'ancienne structure)
+from backend.api.internal.routers import (
+    admin,
+    alerts,
+    auth,
+    forecast,
+    inventory,
+    purchase_reco,
+    purchases,
+    sales,
+    suppliers,
+    user,
+)
 
-    # === Overview ===
-    overview_dash = Dash(
-        __name__,
-        server=flask_overview,
-        routes_pathname_prefix="/",
-        requests_pathname_prefix="/dashboard/overview/",
-        assets_folder=assets_dir,
-        serve_locally=True,
-        suppress_callback_exceptions=True,
-        title="Inpulse-AI - Vue d’ensemble",
-    )
-    dashboard_overview.layout(overview_dash)
-    app.mount("/dashboard/overview", WSGIMiddleware(flask_overview))
-    dash_apps.append("overview")
+# Inclusion des routes internes
+app.include_router(admin.router)
+app.include_router(alerts.router)
+app.include_router(auth.router)
+app.include_router(forecast.router)
+app.include_router(inventory.router)
+app.include_router(purchase_reco.router)
+app.include_router(purchases.router)
+app.include_router(sales.router)
+app.include_router(suppliers.router)
+app.include_router(user.router)
 
-    # === Sales ===
-    sales_dash = Dash(
-        __name__,
-        server=flask_sales,
-        routes_pathname_prefix="/",
-        requests_pathname_prefix="/dashboard/sales/",
-        assets_folder=assets_dir,
-        serve_locally=True,
-        suppress_callback_exceptions=True,
-        title="Inpulse-AI - Ventes & Prévisions",
-    )
-    sales_dashboard.layout(sales_dash)
-    app.mount("/dashboard/sales", WSGIMiddleware(flask_sales))
-    dash_apps.append("sales")
+# Nouveaux modules internes (pipeline, dashboards, monitoring)
+app.include_router(dashboard.router)
+app.include_router(forecasts.router)
+app.include_router(forecasts_stats.router)
+app.include_router(pipeline.router)
+app.include_router(pipeline_stats.router)
+app.include_router(monitoring.router)
 
-    # === Pipeline ===
-    pipeline_dash = Dash(
-        __name__,
-        server=flask_pipeline,
-        routes_pathname_prefix="/",
-        requests_pathname_prefix="/dashboard/pipeline/",
-        assets_folder=assets_dir,
-        serve_locally=True,
-        suppress_callback_exceptions=True,
-        title="Inpulse-AI - Suivi du pipeline",
-    )
-    pipeline_dashboard.layout(pipeline_dash)
-    app.mount("/dashboard/pipeline", WSGIMiddleware(flask_pipeline))
-    dash_apps.append("pipeline")
+# === PUBLIC (Espace Client) ===
+from backend.api.public import menu, customers, delivery_slots, orders_client
 
-    logging.info(f"✅ Dash apps montées : {dash_apps}")
+app.include_router(menu.router)
+app.include_router(customers.router)
+app.include_router(delivery_slots.router)
+app.include_router(orders_client.router)
 
 # ============================================================
-# 🌐 Meta endpoints
+# 📊 DASHBOARDS - Initialisation unique
 # ============================================================
-@app.get("/", tags=["Meta"])
+from backend.dashboards import (
+    dashboard_overview,
+    sales_dashboard,
+    pipeline_dashboard,
+    monitoring_dashboard,
+)
+
+logger.info("✅ Initialisation unique des dashboards Dash")
+
+def mount_dash(app, path: str, dash_app):
+    """Monte proprement un dashboard Dash sous un chemin FastAPI."""
+    app.mount(path, WSGIMiddleware(dash_app.server))
+
+# --- Dashboard Overview ---
+dash_overview = Dash(__name__, requests_pathname_prefix="/dashboard/overview/")
+dashboard_overview.register_layout(dash_overview)
+mount_dash(app, "/dashboard/overview", dash_overview)
+
+# --- Dashboard Sales ---
+dash_sales = Dash(__name__, requests_pathname_prefix="/dashboard/sales/")
+sales_dashboard.register_layout(dash_sales)
+mount_dash(app, "/dashboard/sales", dash_sales)
+
+# --- Dashboard Pipeline ---
+dash_pipeline = Dash(__name__, requests_pathname_prefix="/dashboard/pipeline/")
+pipeline_dashboard.register_layout(dash_pipeline)
+mount_dash(app, "/dashboard/pipeline", dash_pipeline)
+
+# --- Dashboard Monitoring ---
+dash_monitor = Dash(__name__, requests_pathname_prefix="/dashboard/monitoring/")
+monitoring_dashboard.register_layout(dash_monitor)
+mount_dash(app, "/dashboard/monitoring", dash_monitor)
+
+# ============================================================
+# 🏁 ENDPOINT RACINE
+# ============================================================
+@app.get("/")
 def root():
     return {
-        "app": "Inpulse-AI Clone",
         "status": "ok",
-        "docs": "/docs",
-        "version": "1.0-stable",
-        "apis": [
-            "/api/dashboard",
-            "/api/forecasts",
-            "/api/pipeline",
-        ],
-        "dashboards": [
-            "/dashboard/overview/",
-            "/dashboard/sales/",
-            "/dashboard/pipeline/",
-        ],
+        "message": "Inpulse-AI Clone backend running 🚀",
+        "version": "10.0-internal-public-ready",
+        "routes": {
+            "internal": "/api/internal/*",
+            "public": "/api/public/*",
+            "dashboards": "/dashboard/*"
+        }
     }
-
-@app.get("/healthz", tags=["Meta"])
-def healthz():
-    return {"status": "ok", "message": "Backend opérationnel"}
-
-# ============================================================
-# 🚀 Startup Event
-# ============================================================
-@app.on_event("startup")
-async def on_startup():
-    logging.info("🔗 Initialisation des dashboards Plotly Dash...")
-    init_dash(app)
-    logging.info("✅ Application prête : API + Dashboards")
-
-# ============================================================
-# 🧠 Entrée principale
-# ============================================================
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run("backend.main:app", host="0.0.0.0", port=8000, reload=True)

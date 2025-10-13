@@ -1,0 +1,26 @@
+# ==========================================================
+# 🧠 Inpulse-AI Clone — CRON MLOps Laurent Divet
+# ----------------------------------------------------------
+# Exécution automatique des pipelines ML / Dashboard
+# ==========================================================
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TZ=Europe/Paris
+
+# 🕑 02h00 — Pipeline global complet (Nightly)
+0 2 * * * /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone/backend/run_nightly.sh >> /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone/backend/logs/cron.log 2>&1
+# === 1️⃣ Rafraîchissement des vues SQL avant prévision (4h00)
+0 4 * * * /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone/backend/scripts/cron/cron_run_refresh.sh >> /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone/backend/logs/cron_refresh.log 2>&1
+
+# === 2️⃣ Pipeline complet Nightly (6h00)
+0 6 * * * /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone/backend/run_nightly.sh >> /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone/backend/logs/cron_nightly.log 2>&1
+
+# === 3️⃣ Pipeline incrémental (ventes récentes) — toutes les heures de 7h à 22h
+0 7-22 * * * /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone/backend/scripts/cron/cron_run_incremental.sh >> /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone/backend/logs/cron_incremental.log 2>&1
+
+# === 4️⃣ Pipeline horaire léger — toutes les 30 minutes
+*/30 8-21 * * * /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone/backend/scripts/cron/cron_run_hourly.sh >> /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone/backend/logs/cron_hourly.log 2>&1
+
+30 8 * * * /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone/backend/scripts/cron/check_cron_health.sh >> /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone/backend/logs/cron_health.log 2>&1
+
+0 3 * * * cd /Users/lolo/code/laurentdivet/dotfiles/nouveauprojet/site/test_inpulse_clone && /opt/miniconda3/bin/bash backend/scripts/cron/cron_db_healthcheck.sh
