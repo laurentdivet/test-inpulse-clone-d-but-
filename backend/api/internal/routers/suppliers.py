@@ -5,10 +5,10 @@ from typing import List, Optional
 from datetime import datetime
 
 from db import get_db
-from models.suppliers import Supplier
-from models.supplier_orders import SupplierOrder
-from models.supplier_items import SupplierItem
-from models.inventory_items import InventoryItem  # ✅ nom corrigé pour cohérence
+from backend.models.supplier import Supplier
+from backend.models.supplier_orders import SupplierOrder
+from backend.models.supplier_items import SupplierItem
+from backend.models.inventory_items import InventoryItem  # ✅ nom corrigé pour cohérence
 
 router = APIRouter(
     prefix="/suppliers",

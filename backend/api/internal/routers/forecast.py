@@ -7,8 +7,8 @@ from typing import List
 from datetime import datetime, timedelta
 
 from db import SessionLocal
-from models.sales_forecasts import SalesForecast
-from models.menu_item import MenuItem
+from backend.models.sales_forecast import SalesForecast
+from backend.models.menu_item import MenuItem
 
 # (si tu veux brancher un vrai modèle ML : XGBoost)
 import pandas as pd

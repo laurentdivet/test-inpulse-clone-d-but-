@@ -1,10 +1,10 @@
 # services/purchase_reco.py
 from sqlalchemy.orm import Session
 from datetime import date, timedelta
-from models.orders import SupplierOrder, SupplierOrderItem
-from models.forecast import Forecast
-from models.inventory import Inventory
-from models.suppliers import SupplierItem
+from backend.models.orders import SupplierOrder, SupplierOrderItem
+from backend.models.forecast import Forecast
+from backend.models.inventory import Inventory
+from backend.models.suppliers import SupplierItem
 
 def calculate_needs(db: Session, period: int = 7):
     """

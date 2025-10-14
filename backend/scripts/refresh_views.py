@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ==============================================================
-🧱 Script : refresh_views.py
+📊 Script : refresh_views.py  (v1.2-stable)
 --------------------------------------------------------------
 Régénère toutes les vues SQL du dashboard Inpulse-AI Clone.
 
@@ -14,23 +14,21 @@ Utilisé par :
 💡 Ces vues alimentent :
     - Produits top 5
     - Fournisseurs top 5
-    - Clients top 5
-    - Prévisions (overview / by item)
-    - Historique des pipelines
-    - Vue sales_aggregates (agrégats de ventes)
+    - KPIs globaux (overview)
+    - Tendances CA réel / prévisionné
 ==============================================================
 """
 
 import os
-import re
 import sys
 import traceback
-from sqlalchemy import text, create_engine
-from sqlalchemy.exc import SQLAlchemyError, OperationalError
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 from dotenv import load_dotenv
+from datetime import datetime
 
 # ============================================================
-# 🧩 Bloc d’en-tête standard (chemins & environnement)
+# 🧩 Bloc d’en-tête standard
 # ============================================================
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 BACKEND_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
@@ -42,7 +40,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 # ============================================================
-# ⚙️ Chargement du fichier .env
+# ⚙️ Chargement du .env
 # ============================================================
 dotenv_backend = os.path.join(BACKEND_DIR, ".env")
 dotenv_root = os.path.join(PROJECT_ROOT, ".env")
@@ -53,7 +51,7 @@ elif os.path.exists(dotenv_root):
     load_dotenv(dotenv_root)
 
 # ============================================================
-# 🧮 Construction de l’URL de base de données
+# 🧮 Construction URL MySQL
 # ============================================================
 DATABASE_URL = os.getenv("DATABASE_URL")
 if not DATABASE_URL:
@@ -64,12 +62,8 @@ if not DATABASE_URL:
     DB_NAME = os.getenv("DB_NAME", "inpulse")
     DATABASE_URL = f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 
-# Fallback SQLite local (tests sans MySQL)
-if not DATABASE_URL.startswith("mysql"):
-    DATABASE_URL = "sqlite+pysqlite:///:memory:"
-
 # ============================================================
-# 🔗 Création du moteur SQLAlchemy
+# 🔗 Connexion base
 # ============================================================
 try:
     engine = create_engine(DATABASE_URL, echo=False, future=True)
@@ -77,123 +71,54 @@ try:
         conn.execute(text("SELECT 1"))
     print(f"✅ Connexion DB OK : {DATABASE_URL}")
 except Exception as e:
-    print(f"❌ Impossible de se connecter à la base ({DATABASE_URL}) : {e}")
+    print(f"❌ Impossible de se connecter à la base : {e}")
     sys.exit(1)
 
 # ============================================================
-# 📂 Répertoire contenant les fichiers SQL des vues
+# 📂 Fichier SQL des vues
 # ============================================================
-VIEWS_DIR = os.path.join(BACKEND_DIR, "sql", "views")
-VIEW_FILES = [
-    "dashboard_totals.sql",
-    "dashboard_products_top5.sql",
-    "dashboard_suppliers_top5.sql",
-    "dashboard_customers_top5.sql",
-    "dashboard_forecasts_overview.sql",
-    "dashboard_forecasts_by_item.sql",
-    "dashboard_pipeline_runs.sql",
-]
-
-# ============================================================
-# 🧠 Lecture & nettoyage des fichiers SQL
-# ============================================================
-def load_sql_view(filepath: str) -> str:
-    """Charge le contenu d’un fichier SQL et nettoie les espaces, commentaires et erreurs fréquentes."""
-    try:
-        with open(filepath, "r", encoding="utf-8") as f:
-            content = f.read().strip()
-
-        # Supprimer les commentaires SQL
-        content = re.sub(r"--.*", "", content)
-        content = re.sub(r"/\*.*?\*/", "", content, flags=re.DOTALL)
-        content = re.sub(r"\s+", " ", content).strip()
-
-        # Correction automatique : compatibilité ForecastDetail
-        content = content.replace("fd.date", "fd.forecast_date")
-
-        return content
-    except FileNotFoundError:
-        print(f"⚠️ Fichier introuvable : {filepath}")
-        return ""
-    except Exception as e:
-        print(f"⚠️ Erreur lecture SQL ({filepath}) : {e}")
-        return ""
-
-# ============================================================
-# 🧱 Vue fondamentale : sales_aggregates
-# ============================================================
-SALES_AGGREGATES_VIEW = """
-CREATE OR REPLACE ALGORITHM=UNDEFINED
-DEFINER=CURRENT_USER
-SQL SECURITY INVOKER
-VIEW sales_aggregates AS
-SELECT
-    s.sale_date         AS sale_date,
-    s.store_id,
-    s.menu_item_id,
-    m.name              AS menu_item_name,
-    SUM(s.quantity)     AS total_qty,
-    SUM(s.revenue)      AS total_revenue,
-    AVG(s.gross_margin) AS avg_margin
-FROM sales s
-LEFT JOIN menu_items m ON m.id = s.menu_item_id
-GROUP BY s.sale_date, s.store_id, s.menu_item_id, m.name;
-"""
+SQL_FILE = os.path.join(BACKEND_DIR, "models", "sql", "dashboard_views.sql")
+if not os.path.exists(SQL_FILE):
+    print(f"❌ Fichier SQL introuvable : {SQL_FILE}")
+    sys.exit(1)
 
 # ============================================================
 # 🚀 Rafraîchissement des vues SQL
 # ============================================================
 def refresh_views() -> None:
-    """Supprime et recrée toutes les vues SQL du dashboard."""
-    print("\n🚀 Rafraîchissement des vues SQL du dashboard...\n")
-    success, total = 0, len(VIEW_FILES) + 1  # +1 pour sales_aggregates
+    """Recharge le script SQL principal des vues dashboard."""
+    print("\n==============================================================")
+    print("🚀 Rafraîchissement des vues Dashboard Inpulse-AI Clone")
+    print("--------------------------------------------------------------")
+    print(f"📁 Fichier : {SQL_FILE}")
+    print(f"🕐 Démarrage : {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print("==============================================================\n")
 
-    if not os.path.isdir(VIEWS_DIR):
-        print(f"⚠️ Dossier des vues introuvable : {VIEWS_DIR}")
-        os.makedirs(VIEWS_DIR, exist_ok=True)
+    try:
+        with open(SQL_FILE, "r", encoding="utf-8") as f:
+            sql_script = f.read()
 
-    with engine.begin() as conn:
-        # Étape 1 — Vue sales_aggregates
-        try:
-            conn.execute(text("DROP VIEW IF EXISTS `sales_aggregates`;"))
-            conn.execute(text(SALES_AGGREGATES_VIEW))
-            print("✅ Vue recréée : sales_aggregates")
-            success += 1
-        except Exception as e:
-            print(f"❌ Erreur sur sales_aggregates : {e}")
+        # Nettoyage basique des commentaires et espaces
+        sql_script = "\n".join(
+            line for line in sql_script.splitlines() if not line.strip().startswith("--")
+        ).strip()
 
-        # Étape 2 — Les autres vues du dossier SQL
-        for filename in VIEW_FILES:
-            filepath = os.path.join(VIEWS_DIR, filename)
-            sql_content = load_sql_view(filepath)
+        with engine.begin() as conn:
+            for statement in sql_script.split(";"):
+                stmt = statement.strip()
+                if stmt:
+                    conn.execute(text(stmt))
 
-            if not sql_content:
-                print(f"⏭️ Vue ignorée (vide ou absente) : {filename}")
-                continue
-
-            # Extraire le nom de la vue
-            match = re.search(r"VIEW\s+([a-zA-Z0-9_]+)", sql_content, re.IGNORECASE)
-            view_name = match.group(1) if match else filename.replace(".sql", "")
-
-            try:
-                conn.execute(text(f"DROP VIEW IF EXISTS `{view_name}`;"))
-                conn.execute(text(sql_content))
-                print(f"✅ Vue recréée : {view_name}")
-                success += 1
-            except (OperationalError, SQLAlchemyError) as e:
-                print(f"❌ Erreur SQL ({view_name}) : {e}")
-                traceback.print_exc(limit=1)
-            except Exception as e:
-                print(f"💥 Erreur inattendue ({view_name}) : {e}")
-                traceback.print_exc(limit=1)
+        print("✅ Vues Dashboard régénérées avec succès.")
+    except SQLAlchemyError as e:
+        print(f"❌ Erreur SQLAlchemy : {e}")
+        traceback.print_exc(limit=1)
+    except Exception as e:
+        print(f"💥 Erreur inattendue : {e}")
+        traceback.print_exc(limit=1)
 
     print("\n==============================================================")
-    print(f"🎯 Résumé : {success}/{total} vues mises à jour avec succès.")
-    if success < total:
-        print("⚠️ Certaines vues n’ont pas pu être régénérées.")
-    else:
-        print("🎉 Toutes les vues SQL ont été régénérées avec succès.")
-    print("🏁 Rafraîchissement terminé.")
+    print(f"🏁 Terminé à {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print("==============================================================\n")
 
 # ============================================================

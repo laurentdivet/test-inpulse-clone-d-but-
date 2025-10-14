@@ -59,7 +59,7 @@ else:
 # ==========================================================
 # seed.py est dans backend/, donc import direct "from db import ..."
 from db import Base, engine, SessionLocal
-from models import (
+from backend.models import (
     Supplier, MenuItem, Customer, InventoryItem,
     Purchase, Ingredient, Recipe, SupplierOrder,
     Order, OrderItem, SupplierItem, RecipeIngredient,

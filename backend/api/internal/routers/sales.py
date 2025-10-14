@@ -7,10 +7,10 @@ from typing import List, Optional
 from datetime import datetime
 
 from db import SessionLocal
-from models.sales import Sale
-from models.menu_item import MenuItem
-from models.orders import Order
-from models.order_items import OrderItem
+from backend.models.sales import Sale
+from backend.models.menu_item import MenuItem
+from backend.models.orders import Order
+from backend.models.order_items import OrderItem
 
 router = APIRouter(
     prefix="/sales",

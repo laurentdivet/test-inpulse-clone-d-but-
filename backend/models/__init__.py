@@ -39,7 +39,7 @@ from backend.models.sales import Sale
 # --- Prévisions de ventes ---
 try:
     from backend.models.sales_forecast import SalesForecast
-    from backend.models.forecast_detail import ForecastDetail
+    from backend.models.forecast_details import ForecastDetail
 except ImportError as e:
     print(f"⚠️ Import partiel des modèles de prévision : {e}")
     SalesForecast = None

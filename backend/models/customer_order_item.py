@@ -2,14 +2,14 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : CustomerOrderItem (client → produits commandés)
+🧩 Modèle : CustomerOrderItem (client → produits commandés)
 ------------------------------------------------------------
-Représente le détail d’une commande client (public app).
+Représente le détail d’une commande client (frontend public).
 
 Chaque ligne relie :
  - une commande client (`customer_orders`)
  - un produit du menu (`menu_items`)
-avec une quantité, un prix et le total ligne.
+avec une quantité, un prix unitaire et un total ligne.
 
 Contraintes réelles MySQL :
  - fk_customerorderitem_order → customer_orders.id
@@ -27,8 +27,17 @@ from backend.db import Base
 
 
 class CustomerOrderItem(Base):
+    """
+    Table : customer_order_items
+    ----------------------------
+    Détail d’une commande client : un produit, sa quantité, son prix et son total.
+    """
+
     __tablename__ = "customer_order_items"
+    __module__ = "backend.models.customer_order_item"
+
     __table_args__ = (
+        # 🔗 Contraintes de clé étrangère
         sa.ForeignKeyConstraint(
             ["order_id"], ["customer_orders.id"],
             name="fk_customerorderitem_order",
@@ -39,9 +48,17 @@ class CustomerOrderItem(Base):
             name="fk_customerorderitem_menu",
             ondelete="CASCADE",
         ),
+
+        # 📌 Index d’optimisation (manquants corrigés)
         sa.Index("ix_customerorderitem_order", "order_id"),
         sa.Index("ix_customerorderitem_menu", "menu_item_id"),
-        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
+
+        # 🧱 Configuration MySQL
+        {
+            "mysql_engine": "InnoDB",
+            "mysql_charset": "utf8mb4",
+            "mysql_collate": "utf8mb4_unicode_ci",
+        },
     )
 
     # ============================================================
@@ -115,7 +132,10 @@ class CustomerOrderItem(Base):
     # ============================================================
     def compute_total(self) -> float:
         """Recalcule le total de la ligne."""
-        return round((self.quantity or 0) * (self.unit_price or 0.0), 2)
+        try:
+            return round((self.quantity or 0) * (self.unit_price or 0.0), 2)
+        except Exception:
+            return 0.0
 
     # ============================================================
     # 🧮 Sérialisation
@@ -127,8 +147,8 @@ class CustomerOrderItem(Base):
             "order_id": self.order_id,
             "menu_item_id": self.menu_item_id,
             "quantity": self.quantity,
-            "unit_price": float(self.unit_price),
-            "total_price": float(self.total_price),
+            "unit_price": float(self.unit_price or 0.0),
+            "total_price": float(self.total_price or 0.0),
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
 
@@ -136,6 +156,7 @@ class CustomerOrderItem(Base):
     # 🧾 Représentation lisible
     # ============================================================
     def __repr__(self) -> str:
+        """Affichage lisible dans les logs et la console."""
         return (
             f"<CustomerOrderItem(id={self.id}, order_id={self.order_id}, "
             f"menu_item_id={self.menu_item_id}, qty={self.quantity}, total={self.total_price})>"

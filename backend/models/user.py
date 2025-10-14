@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : User (harmonisé DB)
+Modèle : User (harmonisé DB, v10.0-stable)
 ------------------------------------------------------------
 Représente un utilisateur de l’application (admin, manager, user).
 Gère les rôles, la sécurité, la traçabilité et l’activation des comptes.
@@ -10,7 +10,6 @@ Gère les rôles, la sécurité, la traçabilité et l’activation des comptes.
 """
 
 from __future__ import annotations
-
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
@@ -34,7 +33,11 @@ class User(Base):
     __table_args__ = (
         sa.UniqueConstraint("email", name="uq_user_email"),
         sa.Index("ix_user_role", "role"),
-        {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
+        {
+            "mysql_engine": "InnoDB",
+            "mysql_collate": "utf8mb4_unicode_ci",
+            "extend_existing": True,  # ✅ empêche la redéfinition multiple
+        },
     )
 
     # ============================================================

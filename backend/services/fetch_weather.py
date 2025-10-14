@@ -16,7 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import select
 from dotenv import load_dotenv
 from db import SessionLocal
-from models.weather_data import WeatherData
+from backend.models.weather_data import WeatherData
 
 # ======================================================
 # 🔧 Configuration & Environnement

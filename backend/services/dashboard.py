@@ -1,5 +1,5 @@
 from database import SessionLocal
-from models import Supplier, Purchase, Customer, MenuItem, InventoryItem, Ingredient, Recipe
+from backend.models import Supplier, Purchase, Customer, MenuItem, InventoryItem, Ingredient, Recipe
 import pandas as pd
 from tabulate import tabulate
 import os

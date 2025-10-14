@@ -39,7 +39,7 @@ elif ctx == "docker" and curr_host != "db":
 # === Imports après config ===
 try:
     from db import Base, engine, SessionLocal
-    from models import Store
+    from backend.models import Store
 except Exception:
     from backend.db import Base, engine, SessionLocal
     from backend.models import Store

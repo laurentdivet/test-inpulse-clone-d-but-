@@ -27,7 +27,7 @@ from backend.dashboards.utils.template import apply_base_template
 # 🔧 Configuration
 # ============================================================
 API_BASE = os.getenv("API_BASE_URL", "http://127.0.0.1:8000")
-DASHBOARD_API = f"{API_BASE}/api/dashboard"
+DASHBOARD_API = f"{API_BASE}/api/internal/dashboard"
 TIMEOUT = 8  # secondes
 
 

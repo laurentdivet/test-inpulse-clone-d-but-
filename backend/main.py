@@ -2,13 +2,13 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🚀 Inpulse-AI Clone – Main Application (Phase 10.0 internal/public ready)
+🚀 Inpulse-AI Clone – Main Application (Phase 10.0 Stable)
 ------------------------------------------------------------
 Fusion FastAPI + Dash :
- - API REST (prévisions, pipeline, monitoring, espace client)
- - Dashboards Plotly Dash
- - Séparation claire Internal / Public
- - Initialisation unique (évite effet stroboscopique)
+ • API REST (prévisions, pipeline, monitoring, espace client)
+ • Dashboards Plotly Dash
+ • Séparation claire Internal / Public
+ • Initialisation unique (évite effet stroboscopique)
 ============================================================
 """
 
@@ -19,21 +19,31 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.wsgi import WSGIMiddleware
 from dotenv import load_dotenv
 from dash import Dash
-from backend.api.routers.public import router as public_router app.include_router(public_router)
 
 # ============================================================
-# ⚙️ Initialisation & environnement
+# ⚙️ Environnement & Logging
 # ============================================================
-load_dotenv()
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+dotenv_path = os.path.join(os.getcwd(), ".env")
+if os.path.exists(dotenv_path):
+    load_dotenv(dotenv_path)
 
-logger.info(f"🔎 Variables d’environnement chargées depuis : {os.path.abspath('.env')}")
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
+logger = logging.getLogger("backend.main")
+logger.info(f"🔎 Variables d’environnement chargées depuis : {dotenv_path if os.path.exists(dotenv_path) else '(aucun .env trouvé)'}")
 
-# Connexion base
+# ============================================================
+# 🗄️ Connexion Base de Données
+# ============================================================
 from backend.db import init_db
-init_db()
-logger.info("✅ Connexion à la base réussie.")
+
+try:
+    init_db()
+    logger.info("✅ Connexion à la base réussie.")
+except Exception as e:
+    logger.exception(f"💥 Échec de connexion à la base : {e}")
 
 # ============================================================
 # 🚀 Application FastAPI
@@ -41,7 +51,7 @@ logger.info("✅ Connexion à la base réussie.")
 app = FastAPI(
     title="Inpulse-AI Clone",
     version="10.0-internal-public-ready",
-    description="Backend unifié avec séparation Internal / Public + Dashboards intégrés"
+    description="Backend unifié (Internal + Public + Dashboards intégrés)",
 )
 
 # --- CORS ---
@@ -56,100 +66,109 @@ app.add_middleware(
 # ============================================================
 # 🧩 ROUTES API
 # ============================================================
+# IMPORTANT :
+# Chaque routeur définit déjà son propre prefix :
+#   - Internal :  prefix="/api/internal/xxx"
+#   - Public   :  prefix="/api/public/xxx"
+# => On NE rajoute PAS de prefix ici, sinon on obtient /api/internal/api/internal/...
+# ============================================================
 
-# === INTERNAL (modules internes / backoffice) ===
-from backend.api.internal import (
-    dashboard,
-    forecasts,
-    forecasts_stats,
-    pipeline,
-    pipeline_stats,
-    monitoring,
-)
+# === INTERNAL (modules back-office) ===
+try:
+    from backend.api.internal.routers import dashboard
+    app.include_router(dashboard.router)  # ⬅️ pas de prefix ajouté ici
+    logger.info("✅ Module INTERNAL 'dashboard' monté avec succès (le routeur gère son prefix).")
+except Exception as e:
+    logger.warning(f"⚠️ Impossible de charger le module INTERNAL 'dashboard' : {e}")
 
-# Modules internes additionnels (hérités de l'ancienne structure)
-from backend.api.internal.routers import (
-    admin,
-    alerts,
-    auth,
-    forecast,
-    inventory,
-    purchase_reco,
-    purchases,
-    sales,
-    suppliers,
-    user,
-)
+# Autres modules INTERNAL optionnels
+for module_name in ["forecasts", "forecasts_stats", "pipeline", "pipeline_stats", "monitoring"]:
+    try:
+        mod = __import__(f"backend.api.internal.routers.{module_name}", fromlist=["router"])
+        app.include_router(mod.router)  # ⬅️ pas de prefix ajouté ici
+        logger.info(f"✅ Module INTERNAL '{module_name}' monté avec succès (le routeur gère son prefix).")
+    except Exception as e:
+        logger.info(f"ℹ️ Module INTERNAL '{module_name}' absent ou ignoré : {e}")
 
-# Inclusion des routes internes
-app.include_router(admin.router)
-app.include_router(alerts.router)
-app.include_router(auth.router)
-app.include_router(forecast.router)
-app.include_router(inventory.router)
-app.include_router(purchase_reco.router)
-app.include_router(purchases.router)
-app.include_router(sales.router)
-app.include_router(suppliers.router)
-app.include_router(user.router)
-
-# Nouveaux modules internes (pipeline, dashboards, monitoring)
-app.include_router(dashboard.router)
-app.include_router(forecasts.router)
-app.include_router(forecasts_stats.router)
-app.include_router(pipeline.router)
-app.include_router(pipeline_stats.router)
-app.include_router(monitoring.router)
-
-# === PUBLIC (Espace Client) ===
-from backend.api.public import menu, customers, delivery_slots, orders_client
-
-app.include_router(menu.router)
-app.include_router(customers.router)
-app.include_router(delivery_slots.router)
-app.include_router(orders_client.router)
+# === PUBLIC (Espace Client : menus, commandes, livraisons) ===
+for module_name in ["menu", "customers", "delivery_slots", "orders_client"]:
+    try:
+        mod = __import__(f"backend.api.public.{module_name}", fromlist=["router"])
+        app.include_router(mod.router)  # ⬅️ pas de prefix ajouté ici
+        logger.info(f"✅ Module PUBLIC '{module_name}' chargé avec succès (le routeur gère son prefix).")
+    except Exception as e:
+        logger.info(f"ℹ️ Module PUBLIC '{module_name}' absent ou ignoré : {e}")
 
 # ============================================================
-# 📊 DASHBOARDS - Initialisation unique
+# 📊 Dashboards – Initialisation unique
 # ============================================================
-from backend.dashboards import (
-    dashboard_overview,
-    sales_dashboard,
-    pipeline_dashboard,
-    monitoring_dashboard,
-)
+# Astuce pour éviter un double-montage avec le reloader d'Uvicorn
+if not getattr(app.state, "dash_mounted", False):
+    try:
+        from backend.dashboards import (
+            dashboard_overview,
+            sales_dashboard,
+            pipeline_dashboard,
+            monitoring_dashboard,
+        )
 
-logger.info("✅ Initialisation unique des dashboards Dash")
+        def mount_dash(app: FastAPI, path: str, dash_app: Dash):
+            """Monte proprement un dashboard Dash sous FastAPI."""
+            app.mount(path, WSGIMiddleware(dash_app.server))
+            logger.info(f"📈 Dashboard monté sur {path}")
 
-def mount_dash(app, path: str, dash_app):
-    """Monte proprement un dashboard Dash sous un chemin FastAPI."""
-    app.mount(path, WSGIMiddleware(dash_app.server))
+        # --- Dashboard Overview ---
+        dash_overview = Dash(
+            __name__,
+            requests_pathname_prefix="/dashboard/overview/",
+            suppress_callback_exceptions=True,
+        )
+        dashboard_overview.register_layout(dash_overview)
+        mount_dash(app, "/dashboard/overview", dash_overview)
 
-# --- Dashboard Overview ---
-dash_overview = Dash(__name__, requests_pathname_prefix="/dashboard/overview/")
-dashboard_overview.register_layout(dash_overview)
-mount_dash(app, "/dashboard/overview", dash_overview)
+        # --- Dashboard Sales ---
+        dash_sales = Dash(
+            __name__,
+            requests_pathname_prefix="/dashboard/sales/",
+            suppress_callback_exceptions=True,
+        )
+        sales_dashboard.register_layout(dash_sales)
+        mount_dash(app, "/dashboard/sales", dash_sales)
 
-# --- Dashboard Sales ---
-dash_sales = Dash(__name__, requests_pathname_prefix="/dashboard/sales/")
-sales_dashboard.register_layout(dash_sales)
-mount_dash(app, "/dashboard/sales", dash_sales)
+        # --- Dashboard Pipeline ---
+        dash_pipeline = Dash(
+            __name__,
+            requests_pathname_prefix="/dashboard/pipeline/",
+            suppress_callback_exceptions=True,
+        )
+        pipeline_dashboard.register_layout(dash_pipeline)
+        mount_dash(app, "/dashboard/pipeline", dash_pipeline)
 
-# --- Dashboard Pipeline ---
-dash_pipeline = Dash(__name__, requests_pathname_prefix="/dashboard/pipeline/")
-pipeline_dashboard.register_layout(dash_pipeline)
-mount_dash(app, "/dashboard/pipeline", dash_pipeline)
+        # --- Dashboard Monitoring ---
+        dash_monitor = Dash(
+            __name__,
+            requests_pathname_prefix="/dashboard/monitoring/",
+            suppress_callback_exceptions=True,
+        )
+        monitoring_dashboard.register_layout(dash_monitor)
+        mount_dash(app, "/dashboard/monitoring", dash_monitor)
 
-# --- Dashboard Monitoring ---
-dash_monitor = Dash(__name__, requests_pathname_prefix="/dashboard/monitoring/")
-monitoring_dashboard.register_layout(dash_monitor)
-mount_dash(app, "/dashboard/monitoring", dash_monitor)
+        app.state.dash_mounted = True
+        logger.info("✅ Initialisation unique des dashboards Dash terminée.")
+    except Exception as e:
+        logger.warning(f"⚠️ Dashboards non montés (module manquant ou erreur d'init) : {e}")
 
 # ============================================================
-# 🏁 ENDPOINT RACINE
+# 🏁 Endpoints utilitaires
 # ============================================================
+@app.get("/health")
+def health():
+    """Vérifie la disponibilité du backend."""
+    return {"status": "ok", "service": "Inpulse-AI Clone"}
+
 @app.get("/")
 def root():
+    """Point d’entrée principal."""
     return {
         "status": "ok",
         "message": "Inpulse-AI Clone backend running 🚀",
@@ -157,6 +176,6 @@ def root():
         "routes": {
             "internal": "/api/internal/*",
             "public": "/api/public/*",
-            "dashboards": "/dashboard/*"
-        }
+            "dashboards": "/dashboard/*",
+        },
     }

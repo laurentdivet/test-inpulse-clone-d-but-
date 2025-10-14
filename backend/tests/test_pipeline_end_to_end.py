@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from backend.db import Base, get_engine
 from backend.models.pipeline_run import PipelineRun
 from backend.models.sales_forecast import SalesForecast
-from backend.models.forecast_detail import ForecastDetail
+from backend.models.forecast_details import ForecastDetail
 
 # ============================================================
 # ⚙️ Setup base de test isolée et propre

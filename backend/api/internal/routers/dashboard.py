@@ -2,12 +2,14 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-📊 API Dashboard – Inpulse-AI Clone (Phase 9.16.1 Sync Dash Fix)
+📊 API Internal Dashboard – Inpulse-AI Clone (v2.4 Stable)
 ------------------------------------------------------------
-Harmonisation totale backend ↔ frontend Dash :
- - Corrige l’erreur (1054) sur les fournisseurs (colonne `name`)
- - Ajoute fallback total_sales depuis dashboard_global
- - Uniformise trend → real_revenue / predicted_revenue
+Routes internes pour le back-office :
+ - Marges et ventes par produit (vue dashboard_global)
+ - Top 5 produits et fournisseurs
+ - Totaux globaux et KPI synthétiques
+ - Évolution CA réel vs prévisionné
+ - Healthcheck des vues SQL
 ============================================================
 """
 
@@ -17,13 +19,20 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from backend.db import get_db
 
-logger = logging.getLogger("api.dashboard")
-router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
+# ============================================================
+# 🔗 Routeur principal
+# ============================================================
+logger = logging.getLogger("api.internal.dashboard")
 
+router = APIRouter(
+    prefix="/api/internal/dashboard",
+    tags=["Internal Dashboard"],
+    responses={404: {"description": "Ressource non trouvée"}},
+)
 
-# ==========================================================
+# ============================================================
 # 1️⃣ Marges brutes par produit
-# ==========================================================
+# ============================================================
 @router.get("/margins", summary="Marge brute par produit")
 def get_margins(
     q: str | None = Query(None, description="Filtre sur le nom du produit"),
@@ -37,28 +46,20 @@ def get_margins(
             {where_clause}
             ORDER BY total_sales DESC;
         """
-        if q:
-            rows = db.execute(
-                text(sql.format(where_clause="WHERE product_name LIKE :q")),
-                {"q": f"%{q}%"},
-            ).mappings().all()
-        else:
-            rows = db.execute(text(sql.format(where_clause=""))).mappings().all()
+        where = "WHERE product_name LIKE :q" if q else ""
+        params = {"q": f"%{q}%"} if q else {}
+        rows = db.execute(text(sql.format(where_clause=where)), params).mappings().all()
         return {"count": len(rows), "margins": [dict(row) for row in rows]}
     except Exception as e:
-        logger.exception(f"Erreur SQL (dashboard_global): {e}")
+        logger.exception("Erreur SQL (dashboard_global)")
         raise HTTPException(status_code=500, detail=f"Erreur SQL (dashboard_global): {e}")
 
-
-# ==========================================================
+# ============================================================
 # 2️⃣ Top 5 fournisseurs
-# ==========================================================
+# ============================================================
 @router.get("/suppliers/top5", summary="Top 5 des fournisseurs")
 def get_top_suppliers(db: Session = Depends(get_db)):
-    """
-    Retourne le top 5 des fournisseurs avec leur CA total.
-    Agrège à partir de `dashboard_global` en utilisant suppliers.name.
-    """
+    """Retourne le top 5 des fournisseurs avec leur CA total."""
     try:
         sql = """
             SELECT 
@@ -72,19 +73,14 @@ def get_top_suppliers(db: Session = Depends(get_db)):
             LIMIT 5;
         """
         rows = db.execute(text(sql)).mappings().all()
-
-        if not rows:
-            return {"count": 0, "suppliers": []}
-
         return {"count": len(rows), "suppliers": [dict(row) for row in rows]}
     except Exception as e:
-        logger.exception(f"Erreur SQL (suppliers/top5): {e}")
+        logger.exception("Erreur SQL (suppliers/top5)")
         raise HTTPException(status_code=500, detail=f"Erreur SQL (suppliers/top5): {e}")
 
-
-# ==========================================================
+# ============================================================
 # 3️⃣ Top 5 produits
-# ==========================================================
+# ============================================================
 @router.get("/products/top5", summary="Top 5 des produits")
 def get_top_products(db: Session = Depends(get_db)):
     """Retourne le top 5 des produits depuis la vue `dashboard_products_top5`."""
@@ -94,20 +90,19 @@ def get_top_products(db: Session = Depends(get_db)):
         ).mappings().all()
         return {"count": len(rows), "products": [dict(row) for row in rows]}
     except Exception as e:
-        logger.exception(f"Erreur SQL (dashboard_products_top5): {e}")
+        logger.exception("Erreur SQL (dashboard_products_top5)")
         raise HTTPException(status_code=500, detail=f"Erreur SQL (dashboard_products_top5): {e}")
 
-
-# ==========================================================
+# ============================================================
 # 4️⃣ Vue d’ensemble (KPI globaux)
-# ==========================================================
+# ============================================================
 @router.get("/overview", summary="Vue d’ensemble globale du dashboard")
 def get_overview(db: Session = Depends(get_db)):
-    """Retourne le CA total, la marge et les top produits."""
+    """Retourne les totaux globaux et les top produits."""
     try:
         totals = db.execute(text("SELECT * FROM dashboard_totals;")).mappings().first()
         if not totals:
-            raise HTTPException(status_code=404, detail="Pas de données disponibles.")
+            raise HTTPException(status_code=404, detail="Aucune donnée disponible.")
 
         top_products = db.execute(text("""
             SELECT product_name, SUM(total_sales) AS sales
@@ -129,40 +124,35 @@ def get_overview(db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.exception(f"Erreur SQL (overview): {e}")
+        logger.exception("Erreur SQL (overview)")
         raise HTTPException(status_code=500, detail=f"Erreur SQL (overview): {e}")
 
-
-# ==========================================================
+# ============================================================
 # 5️⃣ Évolution CA réel vs prévisionné
-# ==========================================================
+# ============================================================
 @router.get("/trend", summary="Évolution CA réel vs prévisionné (30 derniers jours)")
 def get_forecast_trend(db: Session = Depends(get_db)):
-    """
-    Harmonise les champs :
-     - real_sales → real_revenue
-     - forecast_sales → predicted_revenue
-    """
+    """Retourne l’évolution du CA réel vs prévisionné."""
     try:
         rows = db.execute(text("""
-            SELECT trend_date,
-                   real_sales AS real_revenue,
-                   forecast_sales AS predicted_revenue
+            SELECT 
+                trend_date,
+                real_sales AS real_revenue,
+                forecast_sales AS predicted_revenue
             FROM dashboard_forecast_trend
             ORDER BY trend_date ASC;
         """)).mappings().all()
         return {"count": len(rows), "trend": [dict(row) for row in rows]}
     except Exception as e:
-        logger.exception(f"Erreur SQL (dashboard_forecast_trend): {e}")
+        logger.exception("Erreur SQL (dashboard_forecast_trend)")
         raise HTTPException(status_code=500, detail=f"Erreur SQL (dashboard_forecast_trend): {e}")
 
-
-# ==========================================================
+# ============================================================
 # 6️⃣ Healthcheck des vues SQL
-# ==========================================================
+# ============================================================
 @router.get("/health", summary="Healthcheck des vues SQL du dashboard")
 def dashboard_health(db: Session = Depends(get_db)):
-    """Vérifie que les vues SQL du dashboard existent et sont accessibles."""
+    """Vérifie l’existence et l’accessibilité des vues SQL."""
     views = [
         "dashboard_global",
         "dashboard_suppliers_top5",

@@ -59,7 +59,7 @@ elif _context == "docker" and _curr_host != "db":
 # - `python backend/seed_sales_history.py` depuis la racine projet
 try:
     from db import Base, engine, SessionLocal
-    from models import (
+    from backend.models import (
         Store, Customer, MenuItem, Order, OrderItem, Sale
     )
 except Exception:

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel, EmailStr
 
 from db import SessionLocal
-from models.user import User
+from backend.models.user import User
 
 # ==============================
 # 🔧 Configuration

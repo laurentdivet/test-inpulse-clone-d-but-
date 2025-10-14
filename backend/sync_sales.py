@@ -5,10 +5,10 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 from db import SessionLocal
-from models.orders import Order
-from models.order_items import OrderItem
-from models.sales import Sale
-from models.menu_item import MenuItem
+from backend.models.orders import Order
+from backend.models.order_items import OrderItem
+from backend.models.sales import Sale
+from backend.models.menu_item import MenuItem
 
 # === Générer des ventes factices (option dev) ===
 def generate_fake_sales(db: Session, days: int = 7, nb_orders_per_day: int = 10):

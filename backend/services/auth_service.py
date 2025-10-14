@@ -10,7 +10,7 @@ import jwt
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 from db import SessionLocal
-from models.user import User
+from backend.models.user import User
 
 # --- Clé secrète JWT ---
 SECRET_KEY = os.getenv("JWT_SECRET", "super_secret_key_change_me")

@@ -3,12 +3,12 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
 from datetime import datetime
 from db import get_db
-from models.forecast_details import ForecastDetail
-from models.recipes import Recipe
-from models.ingredients import Ingredient
-from models.inventory_items import InventoryItem
-from models.supplier_items import SupplierItem
-from models.menu_item import MenuItem
+from backend.models.forecast_details import ForecastDetail
+from backend.models.recipes import Recipe
+from backend.models.ingredients import Ingredient
+from backend.models.inventory_items import InventoryItem
+from backend.models.supplier_items import SupplierItem
+from backend.models.menu_item import MenuItem
 from services.send_report import send_purchase_reco_report
 
 router = APIRouter(
