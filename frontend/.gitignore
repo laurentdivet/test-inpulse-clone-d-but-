@@ -1,172 +1,24 @@
-############################################################
-### ⚛️ React / Vite / Tailwind Frontend ###
-############################################################
-
-# Build & dependencies
-node_modules/
-bower_components/
-dist/
-build/
-coverage/
-lib-cov
-
-# Cache & temporary files
+# Logs
+logs
 *.log
-*.tmp
-*.temp
-*.cache
-.cache/
-.tmp/
-.parcel-cache/
-.vite/
-.vite-deps/
-vite.config.ts.timestamp*
-vite.config.js.timestamp*
-
-# Yarn / npm / pnpm
-.yarn/
-.pnpm-store/
-.pnpm-debug.log
-.yarn-debug.log*
-.yarn-error.log*
-.npm/
-.npmrc
-package-lock.json
-yarn.lock
-pnpm-lock.yaml
-
-# ESLint / Prettier cache
-.eslintcache
-.stylelintcache
-
-# Environment files
-.env
-.env.*
-.envrc
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-
-# Output
-/dist
-/.output
-/out
-/coverage
-/*.log
-
-############################################################
-### 🖼️ Public assets ###
-############################################################
-
-# Exclure les fichiers générés automatiquement
-public/build/
-public/assets/
-public/*.js
-public/*.js.map
-public/*.css
-public/*.css.map
-public/*.LICENSE.txt
-public/favicon.ico
-public/vite.svg
-
-# Garder le fichier d’entrée principal
-!public/index.html
-
-############################################################
-### 🧪 Tests ###
-############################################################
-/test-results/
-coverage-final.json
-jest-coverage/
-jest-cache/
-jest-html-reporters-*
-.cypress/
-playwright-report/
-*.spec.ts
-*.spec.js
-*.test.ts
-*.test.js
-
-############################################################
-### 🧩 TypeScript ###
-############################################################
-*.tsbuildinfo
-*.d.ts
-!vite-env.d.ts
-tsconfig.tsbuildinfo
-
-############################################################
-### 🧾 Logs & runtime ###
-############################################################
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+pnpm-debug.log*
 lerna-debug.log*
 
-############################################################
-### 🧠 IDE & outils ###
-############################################################
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
 .DS_Store
-Thumbs.db
-.idea/
-*.iml
-.vscode/
-*.code-workspace
-*.swp
-*.swo
-*.idx
-*.orig
-*.rej
-
-############################################################
-### 🎨 Tailwind / CSS ###
-############################################################
-*.css.map
-*.sass-cache/
-.postcss-cache/
-.stylelintcache
-tailwind.config.js.timestamp*
-
-############################################################
-### 🚀 Build / deploy ###
-############################################################
-*.gz
-*.br
-*.zip
-*.tar
-*.7z
-*.bak
-.Dist/
-out/
-build/
-release/
-archive/
-
-############################################################
-### 🧰 Local or personal files ###
-############################################################
-# Scripts perso ou exports locaux
-export_*/
-temp/
-tmp/
-logs/
-datasets/
-uploads/
-__snapshots__/
-
-############################################################
-### ✅ Exceptions à garder ###
-############################################################
-!src/
-!src/main.tsx
-!src/index.tsx
-!src/App.tsx
-!src/components/
-!src/pages/
-!public/index.html
-!tailwind.config.js
-!vite.config.ts
-!package.json
-!tsconfig.json
-!postcss.config.js
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

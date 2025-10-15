@@ -2,12 +2,16 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-📦 Modèle : Purchase (harmonisé DB + ORM stable)
+📦 Modèle : Purchase (harmonisé DB + ORM stable ✅)
 ------------------------------------------------------------
 Représente une ligne d'achat fournisseur.
-Chaque ligne d'achat est associée à un fournisseur, un article,
-une commande fournisseur et éventuellement un article d'inventaire
-(InventoryItem) et un magasin.
+
+Chaque ligne d'achat est associée à :
+ - un fournisseur (Supplier)
+ - une commande fournisseur (SupplierOrder)
+ - un article fournisseur (SupplierItem)
+ - un article d'inventaire (InventoryItem)
+ - un magasin (Store)
 ============================================================
 """
 
@@ -30,6 +34,7 @@ class Purchase(Base):
 
     __tablename__ = "purchases"
     __module__ = "backend.models.purchase"
+
     __table_args__ = (
         sa.Index("ix_purchases_supplier_id", "supplier_id"),
         sa.Index("ix_purchases_supplier_order_id", "supplier_order_id"),
@@ -39,7 +44,6 @@ class Purchase(Base):
         sa.Index("ix_purchases_purchase_date", "purchase_date"),
         {
             "mysql_engine": "InnoDB",
-            "mysql_charset": "utf8mb4",
             "mysql_collate": "utf8mb4_unicode_ci",
         },
     )
@@ -66,7 +70,7 @@ class Purchase(Base):
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("supplier_orders.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
-        comment="Commande fournisseur d'origine (optionnel)",
+        comment="Commande fournisseur d'origine (optionnelle)",
     )
 
     supplier_item_id: Mapped[int | None] = mapped_column(
@@ -87,7 +91,7 @@ class Purchase(Base):
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("stores.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
-        comment="Magasin recevant (optionnel)",
+        comment="Magasin recevant la commande (optionnel)",
     )
 
     quantity: Mapped[float] = mapped_column(
@@ -112,24 +116,24 @@ class Purchase(Base):
     )
 
     purchase_date: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(timezone=True),
         nullable=False,
-        server_default=func.current_timestamp(),
-        comment="Date de la réception / facturation d'achat",
+        server_default=func.now(),
+        comment="Date de réception ou de facturation de l'achat",
     )
 
     created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(timezone=True),
         nullable=False,
-        server_default=func.current_timestamp(),
+        server_default=func.now(),
         comment="Date de création de l'enregistrement",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
-        comment="Date de dernière mise à jour",
+        comment="Date de dernière mise à jour de l'enregistrement",
     )
 
     # ============================================================
@@ -147,7 +151,7 @@ class Purchase(Base):
         "SupplierOrder",
         back_populates="purchases",
         lazy="joined",
-        doc="Commande fournisseur liée (si existante).",
+        doc="Commande fournisseur liée à cette ligne d'achat (si existante).",
     )
 
     supplier_item: Mapped["SupplierItem"] = relationship(
@@ -172,7 +176,30 @@ class Purchase(Base):
     )
 
     # ============================================================
-    # 🧾 Représentation
+    # ⚙️ Méthodes utilitaires
+    # ============================================================
+
+    def compute_total_cost(self) -> float:
+        """Calcule le coût total (HT) de la ligne d'achat."""
+        self.total_cost = round((self.unit_cost or 0.0) * (self.quantity or 0.0), 2)
+        return self.total_cost
+
+    def as_dict(self) -> dict:
+        """Retourne une représentation simplifiée pour API / dashboard."""
+        return {
+            "id": self.id,
+            "supplier_id": self.supplier_id,
+            "supplier_name": getattr(self.supplier, "name", None),
+            "store_id": self.store_id,
+            "store_name": getattr(self.store, "name", None),
+            "quantity": self.quantity,
+            "unit_cost": self.unit_cost,
+            "total_cost": self.total_cost,
+            "purchase_date": self.purchase_date.isoformat() if self.purchase_date else None,
+        }
+
+    # ============================================================
+    # 🧾 Représentation lisible
     # ============================================================
 
     def __repr__(self) -> str:

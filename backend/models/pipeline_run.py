@@ -95,6 +95,18 @@ class PipelineRun(Base):
     )
 
     # ============================================================
+    # 👤 Référence utilisateur (clé étrangère explicite)
+    # ============================================================
+
+    user_id: Mapped[int | None] = mapped_column(
+        mysql.BIGINT(unsigned=True),
+        sa.ForeignKey("users.id", ondelete="SET NULL", onupdate="CASCADE"),
+        nullable=True,
+        index=True,
+        comment="Utilisateur ayant déclenché le pipeline (si applicable)",
+    )
+
+    # ============================================================
     # 🕓 Horodatages
     # ============================================================
 
@@ -128,6 +140,13 @@ class PipelineRun(Base):
     # ============================================================
     # 🔗 Relations ORM
     # ============================================================
+
+    user: Mapped["User"] = relationship(
+        "User",
+        back_populates="pipeline_runs",
+        lazy="joined",
+        doc="Utilisateur ayant lancé ce run (s’il existe).",
+    )
 
     alerts: Mapped[list["AlertLog"]] = relationship(
         "AlertLog",
@@ -179,19 +198,16 @@ class PipelineRun(Base):
             "log_path": self.log_path,
             "message": self.message,
             "duration_seconds": self.duration_seconds,
+            "user_id": self.user_id,
             "start_time": self.start_time.isoformat() if self.start_time else None,
             "end_time": self.end_time.isoformat() if self.end_time else None,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
-    # ============================================================
-    # 🧾 Représentation lisible
-    # ============================================================
-
     def __repr__(self) -> str:
         return (
             f"<PipelineRun(id={self.id}, run_type='{self.run_type}', "
             f"status='{self.status}', triggered_by='{self.triggered_by}', "
-            f"duration={self.duration_seconds})>"
+            f"user_id={self.user_id}, duration={self.duration_seconds})>"
         )

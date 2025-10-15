@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🧩 Modèle : CustomerOrderItem (client → produits commandés)
+🧩 Modèle : CustomerOrderItem (Délice’Go v10.3 Stable ✅)
 ------------------------------------------------------------
 Représente le détail d’une commande client (frontend public).
 
@@ -11,7 +11,7 @@ Chaque ligne relie :
  - un produit du menu (`menu_items`)
 avec une quantité, un prix unitaire et un total ligne.
 
-Contraintes réelles MySQL :
+Contraintes MySQL :
  - fk_customerorderitem_order → customer_orders.id
  - fk_customerorderitem_menu  → menu_items.id
 ============================================================
@@ -19,10 +19,13 @@ Contraintes réelles MySQL :
 
 from __future__ import annotations
 from datetime import datetime
+from decimal import Decimal
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
+
 from backend.db import Base
 
 
@@ -37,23 +40,20 @@ class CustomerOrderItem(Base):
     __module__ = "backend.models.customer_order_item"
 
     __table_args__ = (
-        # 🔗 Contraintes de clé étrangère
         sa.ForeignKeyConstraint(
             ["order_id"], ["customer_orders.id"],
             name="fk_customerorderitem_order",
             ondelete="CASCADE",
+            onupdate="CASCADE",
         ),
         sa.ForeignKeyConstraint(
             ["menu_item_id"], ["menu_items.id"],
             name="fk_customerorderitem_menu",
             ondelete="CASCADE",
+            onupdate="CASCADE",
         ),
-
-        # 📌 Index d’optimisation (manquants corrigés)
-        sa.Index("ix_customerorderitem_order", "order_id"),
-        sa.Index("ix_customerorderitem_menu", "menu_item_id"),
-
-        # 🧱 Configuration MySQL
+        sa.Index("ix_customerorderitem_order_id", "order_id"),
+        sa.Index("ix_customerorderitem_menu_item_id", "menu_item_id"),
         {
             "mysql_engine": "InnoDB",
             "mysql_charset": "utf8mb4",
@@ -64,6 +64,7 @@ class CustomerOrderItem(Base):
     # ============================================================
     # 🧱 Colonnes principales
     # ============================================================
+
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
@@ -74,49 +75,62 @@ class CustomerOrderItem(Base):
     order_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         nullable=False,
-        comment="Référence vers la commande client (FK → customer_orders.id)",
+        index=True,
+        comment="FK → customer_orders.id (commande client associée)",
     )
 
     menu_item_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         nullable=False,
-        comment="Référence vers le produit commandé (FK → menu_items.id)",
+        index=True,
+        comment="FK → menu_items.id (produit commandé)",
     )
 
     quantity: Mapped[int] = mapped_column(
-        mysql.INTEGER(unsigned=True),
+        sa.Integer,
         nullable=False,
         server_default=text("1"),
-        comment="Quantité commandée de ce produit",
+        comment="Quantité commandée pour ce produit",
     )
 
-    unit_price: Mapped[float] = mapped_column(
-        sa.Float,
+    unit_price: Mapped[Decimal] = mapped_column(
+        sa.Numeric(10, 2),
         nullable=False,
-        comment="Prix unitaire TTC du produit au moment de la commande",
+        server_default=text("0.00"),
+        comment="Prix unitaire TTC du produit au moment de la commande (€)",
     )
 
-    total_price: Mapped[float] = mapped_column(
-        sa.Float,
+    total_price: Mapped[Decimal] = mapped_column(
+        sa.Numeric(12, 2),
         nullable=False,
-        server_default=text("0"),
+        server_default=text("0.00"),
         comment="Montant total TTC de cette ligne (qty × unit_price)",
     )
 
     created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(timezone=False),
         nullable=False,
         server_default=func.current_timestamp(),
         comment="Date d’ajout de l’item dans la commande",
     )
 
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=False),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+        comment="Dernière mise à jour de la ligne de commande",
+    )
+
     # ============================================================
     # 🔗 Relations ORM
     # ============================================================
+
     order: Mapped["CustomerOrder"] = relationship(
         "CustomerOrder",
         back_populates="items",
         lazy="selectin",
+        passive_deletes=True,
         doc="Commande client à laquelle appartient cet item.",
     )
 
@@ -124,40 +138,70 @@ class CustomerOrderItem(Base):
         "MenuItem",
         back_populates="customer_order_items",
         lazy="selectin",
+        passive_deletes=True,
         doc="Produit commandé associé à cet item.",
     )
 
     # ============================================================
-    # ⚙️ Méthodes utilitaires
+    # ⚙️ Validation et calculs automatiques
     # ============================================================
-    def compute_total(self) -> float:
-        """Recalcule le total de la ligne."""
+
+    @validates("quantity")
+    def _validate_quantity(self, key: str, value: int) -> int:
+        """Valide que la quantité est positive."""
+        if value is None or value <= 0:
+            raise ValueError("❌ La quantité doit être supérieure à 0.")
+        return int(value)
+
+    @validates("unit_price")
+    def _validate_unit_price(self, key: str, value) -> Decimal:
+        """Convertit en Decimal et force 2 décimales."""
+        if value is None:
+            return Decimal("0.00")
+        if isinstance(value, float):
+            value = Decimal(str(value))
+        if isinstance(value, int):
+            value = Decimal(value)
+        return value.quantize(Decimal("0.01"))
+
+    def compute_total(self) -> Decimal:
+        """Calcule le total TTC de la ligne (qty × unit_price) avec précision."""
         try:
-            return round((self.quantity or 0) * (self.unit_price or 0.0), 2)
+            total = Decimal(self.quantity or 0) * (self.unit_price or Decimal("0.00"))
+            return total.quantize(Decimal("0.01"))
         except Exception:
-            return 0.0
+            return Decimal("0.00")
+
+    def update_total(self) -> None:
+        """Met à jour la colonne total_price selon la quantité et le prix unitaire."""
+        self.total_price = self.compute_total()
 
     # ============================================================
     # 🧮 Sérialisation
     # ============================================================
+
     def as_dict(self) -> dict:
-        """Retourne une représentation JSON complète de la ligne."""
+        """Retourne une représentation JSON complète de la ligne pour l’API publique."""
         return {
             "id": self.id,
             "order_id": self.order_id,
             "menu_item_id": self.menu_item_id,
-            "quantity": self.quantity,
+            "menu_item_name": getattr(self.menu_item, "name", None),
+            "quantity": int(self.quantity or 0),
             "unit_price": float(self.unit_price or 0.0),
             "total_price": float(self.total_price or 0.0),
             "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
     # ============================================================
     # 🧾 Représentation lisible
     # ============================================================
+
     def __repr__(self) -> str:
-        """Affichage lisible dans les logs et la console."""
+        """Affichage lisible pour les logs / débogage."""
         return (
             f"<CustomerOrderItem(id={self.id}, order_id={self.order_id}, "
-            f"menu_item_id={self.menu_item_id}, qty={self.quantity}, total={self.total_price})>"
+            f"menu_item_id={self.menu_item_id}, qty={self.quantity}, "
+            f"unit_price={self.unit_price}, total={self.total_price})>"
         )

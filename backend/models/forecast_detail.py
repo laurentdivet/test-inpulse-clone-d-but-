@@ -2,20 +2,25 @@
 # -*- coding: utf-8 -*-
 """
 =====================================================================
-📈 Modèle : ForecastDetail (harmonisé DB + cohérence ORM totale ✅)
+📈 Modèle : ForecastDetail (Délice’Go v10.3 Stable ✅)
 ---------------------------------------------------------------------
 Détaille les prévisions de ventes par jour, produit et point de vente.
 
 Chaque ligne correspond à :
-- un jour précis
-- un menu_item (produit)
-- un store (magasin)
-- un lien vers la prévision agrégée (SalesForecast)
+ - une date précise
+ - un produit (MenuItem)
+ - un point de vente (Store)
+ - une prévision agrégée (SalesForecast)
+
+🎯 Utilisation :
+ - Analyse détaillée des prévisions
+ - Agrégations pour dashboards & reporting
+ - Base pour la comparaison réel vs prévision
 
 Relations :
-- SalesForecast (forecast)
-- MenuItem (menu_item)
-- Store (store)
+ - SalesForecast (forecast)
+ - MenuItem (menu_item)
+ - Store (store)
 =====================================================================
 """
 
@@ -28,17 +33,19 @@ from backend.db import Base
 
 
 class ForecastDetail(Base):
-    """Détail journalier d'une prévision de vente."""
+    """
+    Table : forecast_details
+    -------------------------
+    Détail journalier des prévisions de ventes pour chaque produit
+    et point de vente.
+    """
 
     __tablename__ = "forecast_details"
     __module__ = "backend.models.forecast_detail"
 
     __table_args__ = (
         sa.UniqueConstraint(
-            "sales_forecast_id",
-            "menu_item_id",
-            "store_id",
-            "forecast_date",
+            "sales_forecast_id", "menu_item_id", "store_id", "forecast_date",
             name="uq_forecastdetail_unique_key",
         ),
         sa.Index("ix_forecastdetail_forecast_date", "forecast_date"),
@@ -64,23 +71,26 @@ class ForecastDetail(Base):
 
     sales_forecast_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("sales_forecasts.id", ondelete="CASCADE"),
+        sa.ForeignKey("sales_forecasts.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
-        comment="FK vers la prévision agrégée",
+        index=True,
+        comment="Prévision agrégée correspondante (SalesForecast)",
     )
 
     menu_item_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("menu_items.id", ondelete="CASCADE"),
+        sa.ForeignKey("menu_items.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
-        comment="FK vers le produit concerné",
+        index=True,
+        comment="Produit concerné (MenuItem)",
     )
 
     store_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("stores.id", ondelete="CASCADE"),
+        sa.ForeignKey("stores.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
-        comment="FK vers le point de vente concerné",
+        index=True,
+        comment="Point de vente concerné (Store)",
     )
 
     forecast_date: Mapped[sa.Date] = mapped_column(
@@ -93,14 +103,15 @@ class ForecastDetail(Base):
     predicted_quantity: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
-        default=0.0,
-        comment="Quantité prévisionnelle de vente",
+        server_default=text("0.0"),
+        comment="Quantité prévisionnelle de vente (unités)",
     )
 
     predicted_revenue: Mapped[float] = mapped_column(
         sa.Float,
-        nullable=True,
-        comment="Chiffre d’affaires prévisionnel (auto-calculé)",
+        nullable=False,
+        server_default=text("0.0"),
+        comment="Chiffre d’affaires prévisionnel (€)",
     )
 
     # ============================================================
@@ -108,14 +119,14 @@ class ForecastDetail(Base):
     # ============================================================
 
     created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(timezone=True),
         nullable=False,
-        server_default=func.current_timestamp(),
-        comment="Date de création de la ligne de prévision",
+        server_default=func.now(),
+        comment="Date de création du détail de prévision",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         comment="Dernière mise à jour du détail de prévision",
@@ -125,43 +136,66 @@ class ForecastDetail(Base):
     # 🔗 Relations ORM
     # ============================================================
 
-    # --- Vers la prévision agrégée ---
     forecast: Mapped["SalesForecast"] = relationship(
         "SalesForecast",
         back_populates="forecast_details",
         lazy="selectin",
+        doc="Prévision agrégée associée à ce détail (SalesForecast).",
     )
 
-    # --- Vers le menu item (produit) ---
     menu_item: Mapped["MenuItem"] = relationship(
         "MenuItem",
         back_populates="forecast_details",
         lazy="selectin",
+        doc="Produit concerné par cette prévision détaillée (MenuItem).",
     )
 
-    # --- Vers le store (point de vente) ---
     store: Mapped["Store"] = relationship(
         "Store",
         back_populates="forecast_details",
         lazy="selectin",
+        doc="Point de vente concerné par cette prévision détaillée (Store).",
     )
 
     # ============================================================
-    # 🧮 Méthodes utilitaires
+    # ⚙️ Méthodes utilitaires
     # ============================================================
 
+    def compute_revenue(self, unit_price: float | None = None) -> float:
+        """
+        Calcule et met à jour le chiffre d’affaires prévisionnel.
+        Si aucun prix n’est fourni, utilise le prix du MenuItem associé.
+        """
+        try:
+            if unit_price is None and getattr(self.menu_item, "selling_price", None):
+                unit_price = float(self.menu_item.selling_price or 0.0)
+            self.predicted_revenue = round(
+                float(self.predicted_quantity or 0.0) * float(unit_price or 0.0), 2
+            )
+        except Exception:
+            self.predicted_revenue = 0.0
+        return self.predicted_revenue
+
     def as_dict(self) -> dict:
-        """Retourne une version sérialisable du détail de prévision."""
+        """Retourne une version sérialisable (API / dashboard)."""
         return {
             "id": self.id,
             "sales_forecast_id": self.sales_forecast_id,
             "menu_item_id": self.menu_item_id,
+            "menu_item_name": getattr(self.menu_item, "name", None),
             "store_id": self.store_id,
-            "forecast_date": self.forecast_date.isoformat(),
-            "predicted_quantity": float(self.predicted_quantity or 0),
-            "predicted_revenue": float(self.predicted_revenue or 0),
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+            "store_name": getattr(self.store, "name", None),
+            "forecast_date": (
+                self.forecast_date.isoformat() if self.forecast_date else None
+            ),
+            "predicted_quantity": float(self.predicted_quantity or 0.0),
+            "predicted_revenue": float(self.predicted_revenue or 0.0),
+            "created_at": (
+                self.created_at.isoformat() if self.created_at else None
+            ),
+            "updated_at": (
+                self.updated_at.isoformat() if self.updated_at else None
+            ),
         }
 
     # ============================================================
@@ -172,5 +206,5 @@ class ForecastDetail(Base):
         return (
             f"<ForecastDetail(id={self.id}, date={self.forecast_date}, "
             f"menu_item_id={self.menu_item_id}, store_id={self.store_id}, "
-            f"qty={self.predicted_quantity})>"
+            f"qty={self.predicted_quantity}, revenue={self.predicted_revenue})>"
         )

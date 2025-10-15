@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🚀 Inpulse-AI Clone – Main Application (Phase 10.0 Stable)
+🚀 Délice’Go – Main Application (v10.1 Stable)
 ------------------------------------------------------------
 Fusion FastAPI + Dash :
  • API REST (prévisions, pipeline, monitoring, espace client)
@@ -32,7 +32,10 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 logger = logging.getLogger("backend.main")
-logger.info(f"🔎 Variables d’environnement chargées depuis : {dotenv_path if os.path.exists(dotenv_path) else '(aucun .env trouvé)'}")
+logger.info(
+    f"🔎 Variables d’environnement chargées depuis : "
+    f"{dotenv_path if os.path.exists(dotenv_path) else '(aucun .env trouvé)'}"
+)
 
 # ============================================================
 # 🗄️ Connexion Base de Données
@@ -49,8 +52,8 @@ except Exception as e:
 # 🚀 Application FastAPI
 # ============================================================
 app = FastAPI(
-    title="Inpulse-AI Clone",
-    version="10.0-internal-public-ready",
+    title="Délice’Go Backend",
+    version="10.1-delicego-stable",
     description="Backend unifié (Internal + Public + Dashboards intégrés)",
 )
 
@@ -66,43 +69,50 @@ app.add_middleware(
 # ============================================================
 # 🧩 ROUTES API
 # ============================================================
-# IMPORTANT :
-# Chaque routeur définit déjà son propre prefix :
-#   - Internal :  prefix="/api/internal/xxx"
-#   - Public   :  prefix="/api/public/xxx"
-# => On NE rajoute PAS de prefix ici, sinon on obtient /api/internal/api/internal/...
+# Chaque routeur gère déjà son propre prefix :
+#   - Internal :  /api/internal/xxx
+#   - Public   :  /api/public/xxx
 # ============================================================
 
-# === INTERNAL (modules back-office) ===
-try:
-    from backend.api.internal.routers import dashboard
-    app.include_router(dashboard.router)  # ⬅️ pas de prefix ajouté ici
-    logger.info("✅ Module INTERNAL 'dashboard' monté avec succès (le routeur gère son prefix).")
-except Exception as e:
-    logger.warning(f"⚠️ Impossible de charger le module INTERNAL 'dashboard' : {e}")
+# --- Internal Routers (back-office / pipeline / monitoring) ---
+INTERNAL_ROUTERS = [
+    "dashboard",
+    "forecasts",
+    "forecasts_stats",
+    "pipeline",
+    "pipeline_stats",
+    "monitoring",
+    "inventory",
+    "production",
+]
 
-# Autres modules INTERNAL optionnels
-for module_name in ["forecasts", "forecasts_stats", "pipeline", "pipeline_stats", "monitoring"]:
+for module_name in INTERNAL_ROUTERS:
     try:
         mod = __import__(f"backend.api.internal.routers.{module_name}", fromlist=["router"])
-        app.include_router(mod.router)  # ⬅️ pas de prefix ajouté ici
-        logger.info(f"✅ Module INTERNAL '{module_name}' monté avec succès (le routeur gère son prefix).")
+        app.include_router(mod.router)
+        logger.info(f"✅ Module INTERNAL '{module_name}' monté avec succès.")
     except Exception as e:
         logger.info(f"ℹ️ Module INTERNAL '{module_name}' absent ou ignoré : {e}")
 
-# === PUBLIC (Espace Client : menus, commandes, livraisons) ===
-for module_name in ["menu", "customers", "delivery_slots", "orders_client"]:
+# --- Public Routers (Espace client / commandes en ligne) ---
+PUBLIC_ROUTERS = [
+    "menu",
+    "customers",
+    "delivery_slots",
+    "orders_client",
+]
+
+for module_name in PUBLIC_ROUTERS:
     try:
         mod = __import__(f"backend.api.public.{module_name}", fromlist=["router"])
-        app.include_router(mod.router)  # ⬅️ pas de prefix ajouté ici
-        logger.info(f"✅ Module PUBLIC '{module_name}' chargé avec succès (le routeur gère son prefix).")
+        app.include_router(mod.router)
+        logger.info(f"✅ Module PUBLIC '{module_name}' chargé avec succès.")
     except Exception as e:
         logger.info(f"ℹ️ Module PUBLIC '{module_name}' absent ou ignoré : {e}")
 
 # ============================================================
 # 📊 Dashboards – Initialisation unique
 # ============================================================
-# Astuce pour éviter un double-montage avec le reloader d'Uvicorn
 if not getattr(app.state, "dash_mounted", False):
     try:
         from backend.dashboards import (
@@ -159,20 +169,29 @@ if not getattr(app.state, "dash_mounted", False):
         logger.warning(f"⚠️ Dashboards non montés (module manquant ou erreur d'init) : {e}")
 
 # ============================================================
+# 🧩 Import global des modèles ORM
+# ============================================================
+try:
+    from backend.models import *  # noqa: F401,F403
+    logger.info("🧠 Tous les modèles ORM chargés avec succès.")
+except Exception as e:
+    logger.warning(f"⚠️ Impossible de charger les modèles ORM : {e}")
+
+# ============================================================
 # 🏁 Endpoints utilitaires
 # ============================================================
 @app.get("/health")
 def health():
     """Vérifie la disponibilité du backend."""
-    return {"status": "ok", "service": "Inpulse-AI Clone"}
+    return {"status": "ok", "service": "Délice’Go API", "version": "10.1"}
 
 @app.get("/")
 def root():
     """Point d’entrée principal."""
     return {
         "status": "ok",
-        "message": "Inpulse-AI Clone backend running 🚀",
-        "version": "10.0-internal-public-ready",
+        "message": "Délice’Go backend running 🚀",
+        "version": "10.1-delicego-stable",
         "routes": {
             "internal": "/api/internal/*",
             "public": "/api/public/*",

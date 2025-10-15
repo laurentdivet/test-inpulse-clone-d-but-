@@ -2,16 +2,18 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-📦 backend/models/__init__.py
+📦 backend/models/__init__.py  (Délice’Go v10.3 Stable ✅)
 ------------------------------------------------------------
 Centralisation et enregistrement des modèles SQLAlchemy
-pour le backend Inpulse-AI Clone / Délice’Go.
+pour le backend Délice’Go (ex Inpulse-AI Clone).
 
 🎯 Objectifs :
-- Charger tous les modèles ORM dans un registre unique (Base.metadata)
-- Éviter tout doublon de classe (ex. PipelineRun / SupplierOrder)
-- Servir de point d’import fiable pour Alembic, validate_schema.py
-  et tous les scripts backend.
+ - Charger tous les modèles ORM dans un registre unique (Base.metadata)
+ - Éviter les doublons et les imports circulaires
+ - Servir de point d’entrée fiable pour :
+    • Alembic (migrations)
+    • validate_schema.py
+    • scripts de pipeline, dashboards et API
 ============================================================
 """
 
@@ -19,105 +21,119 @@ from backend.db import Base
 from sqlalchemy.orm import configure_mappers
 
 # ============================================================
-# ⚙️ IMPORTS ORDONNÉS DES MODÈLES ORM
+# ⚙️ IMPORTS STRUCTURÉS ET ORDONNÉS
 # ============================================================
-# Chaque modèle est importé une seule fois depuis son module dédié.
-# Cela garantit la stabilité d’Alembic et évite les conflits ORM.
 
-# --- Utilisateurs & exécutions de pipeline ---
+# --- Utilisateurs & pipeline ---
 from backend.models.user import User
-from backend.models.pipeline_run import PipelineRun  # ✅ modèle corrigé (run_type, log_path, etc.)
+from backend.models.pipeline_run import PipelineRun
 
 # --- Points de vente ---
 from backend.models.store import Store
 
-# --- Commandes, clients & ventes internes ---
-from backend.models.customer import Customer  # ✅ modèle harmonisé (actif/inactif, total_spent, etc.)
-from backend.models.orders import Order
-from backend.models.order_items import OrderItem
-from backend.models.sales import Sale
+# --- Clients, commandes internes & ventes ---
+from backend.models.customer import Customer
+from backend.models.order import Order
+from backend.models.order_item import OrderItem
+from backend.models.sale import Sale
 
-# --- Prévisions de ventes ---
+# --- Prévisions de ventes (prévisions & détails) ---
 try:
     from backend.models.sales_forecast import SalesForecast
     from backend.models.forecast_detail import ForecastDetail
 except ImportError as e:
-    print(f"⚠️ Import partiel des modèles de prévision : {e}")
+    print(f"⚠️ [models.__init__] Import partiel des modèles de prévision ignoré : {e}")
     SalesForecast = None
     ForecastDetail = None
 
-# --- Produits, recettes & stocks ---
-from backend.models.ingredients import Ingredient
-from backend.models.inventory_items import InventoryItem
-from backend.models.recipes import Recipe
-from backend.models.recipe_ingredients import RecipeIngredient
+# --- Produits, recettes & ingrédients ---
+from backend.models.ingredient import Ingredient
 from backend.models.menu_item import MenuItem
+from backend.models.recipe import Recipe
+from backend.models.recipe_ingredient import RecipeIngredient
+
+# --- Inventaire & production ---
+from backend.models.inventory_item import InventoryItem
+from backend.models.stock_movement import StockMovement
+from backend.models.inventory_audit_log import InventoryAuditLog
+from backend.models.production import ProductionBatch, BOM, BOMItem
 
 # --- Fournisseurs & achats ---
 from backend.models.supplier import Supplier
-from backend.models.supplier_items import SupplierItem
-from backend.models.supplier_order import SupplierOrder  # ✅ fichier corrigé (singulier)
+from backend.models.supplier_item import SupplierItem
+from backend.models.supplier_order import SupplierOrder
 from backend.models.purchase import Purchase
 
 # --- Données météo ---
 from backend.models.weather_data import WeatherData
 
 # --- Monitoring & alertes ---
-from backend.models.alert_log import AlertLog  # ✅ ajouté pour cohérence ORM avec SupplierOrder
+from backend.models.alert_log import AlertLog
 
-# --- Espace client (API publique) ---
+# --- Espace client (API publique / e-commerce) ---
 from backend.models.customer_order import CustomerOrder
 from backend.models.customer_order_item import CustomerOrderItem
 from backend.models.delivery_slot import DeliverySlot
 
-# ============================================================
-# 🔧 CONFIGURATION DES MAPPINGS ORM
-# ============================================================
-# configure_mappers() force SQLAlchemy à initialiser toutes les relations
-# (utile si certaines dépendent d’un import tardif).
-# Cela élimine les erreurs du type :
-#   "reverse_property 'pipeline_run' ... does not reference mapper SupplierOrder"
 
+# ============================================================
+# 🔧 FINALISATION DES MAPPINGS ORM
+# ============================================================
+# Important pour stabiliser toutes les relations inter-modèles avant utilisation
 configure_mappers()
+
 
 # ============================================================
 # 🧩 EXPORT GLOBAL DES MODÈLES
 # ============================================================
-# Chaque nom exporté doit correspondre à une classe ORM réelle.
-# Cela permet un import unique et lisible depuis Alembic, scripts ou tests.
-
 __all__ = [
     # Base
     "Base",
+
     # Utilisateurs & pipeline
     "User",
     "PipelineRun",
+
     # Points de vente
     "Store",
-    # Commandes & ventes internes
+
+    # Clients, commandes internes & ventes
     "Customer",
     "Order",
     "OrderItem",
     "Sale",
-    # Prévisions
+
+    # Prévisions (facultatives si module désactivé)
     "SalesForecast",
     "ForecastDetail",
+
     # Produits & recettes
     "Ingredient",
-    "InventoryItem",
+    "MenuItem",
     "Recipe",
     "RecipeIngredient",
-    "MenuItem",
+
+    # Inventaire & production
+    "InventoryItem",
+    "StockMovement",
+    "InventoryAuditLog",
+    "ProductionBatch",
+    "BOM",
+    "BOMItem",
+
     # Fournisseurs & achats
     "Supplier",
     "SupplierItem",
     "SupplierOrder",
     "Purchase",
+
     # Données météo
     "WeatherData",
+
     # Monitoring & alertes
     "AlertLog",
-    # Espace client (public)
+
+    # Espace client
     "CustomerOrder",
     "CustomerOrderItem",
     "DeliverySlot",

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-📦 Modèle : Sale (version stable harmonisée ✅)
+📦 Modèle : Sale (Délice’Go v10.3 Stable ✅)
 ------------------------------------------------------------
 - Cohérent avec seed_database_v3.py et update_costs.py
 - Colonne total_cost 💰 (coût total de revient)
@@ -11,10 +11,13 @@
 ============================================================
 """
 
+from __future__ import annotations
+from decimal import Decimal
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from backend.db import Base
 
 
@@ -31,9 +34,9 @@ class Sale(Base):
 
     __tablename__ = "sales"
     __module__ = "backend.models.sale"
+
     __table_args__ = (
-        # ⚠️ Attention : en MySQL, les NULL dans order_id empêchent l’unicité stricte.
-        # Ici, on accepte plusieurs ventes sans order_id le même jour pour un même produit.
+        # ⚠️ En MySQL, les NULL dans order_id ne bloquent pas l’unicité.
         sa.UniqueConstraint("order_id", "menu_item_id", "sales_date", name="uq_sale_unique_key"),
         sa.Index("ix_sales_store_id", "store_id"),
         sa.Index("ix_sales_menu_item_id", "menu_item_id"),
@@ -49,6 +52,7 @@ class Sale(Base):
     # ============================================================
     # 🧱 Colonnes principales
     # ============================================================
+
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
@@ -60,7 +64,6 @@ class Sale(Base):
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("stores.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
-        index=True,
         comment="Point de vente associé",
     )
 
@@ -68,7 +71,6 @@ class Sale(Base):
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("orders.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
-        index=True,
         comment="Commande associée (si applicable)",
     )
 
@@ -76,7 +78,6 @@ class Sale(Base):
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("menu_items.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
-        index=True,
         comment="Produit vendu (MenuItem)",
     )
 
@@ -87,131 +88,139 @@ class Sale(Base):
         comment="Quantité vendue",
     )
 
-    unit_price: Mapped[float] = mapped_column(
-        sa.Float,
+    unit_price: Mapped[Decimal] = mapped_column(
+        sa.Numeric(10, 2),
         nullable=False,
-        server_default=text("0.0"),
+        server_default=text("0.00"),
         comment="Prix unitaire de vente (€ TTC)",
     )
 
-    total_price: Mapped[float] = mapped_column(
-        sa.Float,
+    total_price: Mapped[Decimal] = mapped_column(
+        sa.Numeric(12, 2),
         nullable=False,
-        server_default=text("0.0"),
+        server_default=text("0.00"),
         comment="Montant total de la vente (€ TTC)",
     )
 
-    total_cost: Mapped[float] = mapped_column(
-        sa.Float,
-        nullable=True,
-        server_default=text("0.0"),
+    total_cost: Mapped[Decimal] = mapped_column(
+        sa.Numeric(12, 2),
+        nullable=False,
+        server_default=text("0.00"),
         comment="Coût total de revient de la vente (€ HT estimé)",
     )
 
     sales_date: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+        sa.DateTime(timezone=False),
         nullable=False,
-        index=True,
-        server_default=func.now(),
+        server_default=func.current_timestamp(),
         comment="Horodatage de la vente",
     )
 
     created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+        sa.DateTime(timezone=False),
         nullable=False,
-        server_default=func.now(),
+        server_default=func.current_timestamp(),
         comment="Horodatage de création",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+        sa.DateTime(timezone=False),
         nullable=False,
-        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
         comment="Dernière mise à jour",
     )
 
     # ============================================================
     # 🔗 Relations ORM
     # ============================================================
+
     store: Mapped["Store"] = relationship(
         "Store",
         back_populates="sales",
-        lazy="joined",
+        lazy="selectin",
+        passive_deletes=True,
         doc="Point de vente de la transaction.",
     )
 
-    order: Mapped["Order"] = relationship(
+    order: Mapped["Order | None"] = relationship(
         "Order",
         back_populates="sales",
-        lazy="joined",
+        lazy="selectin",
+        passive_deletes=True,
         doc="Commande associée (si vente issue d’une commande).",
     )
 
     menu_item: Mapped["MenuItem"] = relationship(
         "MenuItem",
         back_populates="sales",
-        lazy="joined",
+        lazy="selectin",
+        passive_deletes=True,
         doc="Produit vendu.",
     )
 
     # ============================================================
     # ⚙️ Méthodes utilitaires
     # ============================================================
-    def compute_total(self) -> float:
+
+    def compute_total(self) -> Decimal:
         """Calcule et met à jour total_price = unit_price × quantity."""
         try:
-            self.total_price = round(float(self.unit_price or 0.0) * int(self.quantity or 0), 2)
+            total = Decimal(self.unit_price or 0) * Decimal(self.quantity or 0)
+            self.total_price = total.quantize(Decimal("0.01"))
         except Exception:
-            self.total_price = 0.0
+            self.total_price = Decimal("0.00")
         return self.total_price
 
-    def compute_cost(self, cost_price: float | None) -> float:
+    def compute_cost(self, cost_price: Decimal | float | None) -> Decimal:
         """Calcule et met à jour total_cost = cost_price × quantity."""
         try:
-            self.total_cost = round(float(cost_price or 0.0) * int(self.quantity or 0), 2)
+            cp = Decimal(str(cost_price or 0))
+            total = cp * Decimal(self.quantity or 0)
+            self.total_cost = total.quantize(Decimal("0.01"))
         except Exception:
-            self.total_cost = 0.0
+            self.total_cost = Decimal("0.00")
         return self.total_cost
 
-    def compute_from_menu_item(self) -> tuple[float, float]:
+    def compute_from_menu_item(self) -> tuple[Decimal, Decimal]:
         """
         Calcule total_price et total_cost à partir du MenuItem lié :
-          - total_price = unit_price × quantity (si unit_price absent → menu_item.selling_price)
-          - total_cost  = cost_price × quantity (cost_price = recipe_cost() ou cost_price DB)
+          - total_price = unit_price × quantity (ou menu_item.selling_price)
+          - total_cost  = cost_price × quantity (ou recipe_cost)
         Renvoie (total_price, total_cost).
         """
-        # Prix unitaire : priorité à la col. unit_price, sinon prix du produit
-        unit = float(self.unit_price if self.unit_price is not None else 0.0)
-        if unit == 0.0 and self.menu_item is not None:
-            unit = float(getattr(self.menu_item, "selling_price", 0.0))
-        self.unit_price = round(unit, 2)
+        unit = Decimal(self.unit_price or 0)
+        if unit == 0 and self.menu_item is not None:
+            unit = Decimal(str(getattr(self.menu_item, "selling_price", 0.0) or 0.0))
+        self.unit_price = unit.quantize(Decimal("0.01"))
 
-        # Coût unitaire via recette/cost_price
-        cost_unit = 0.0
+        # Détermination du coût unitaire (recette ou prix direct)
+        cost_unit = Decimal("0.00")
         if self.menu_item is not None:
-            # compute_recipe_cost() prend en compte recipe ou cost_price du MenuItem
             try:
-                cost_unit = float(self.menu_item.compute_recipe_cost())
+                cost_unit = Decimal(str(self.menu_item.compute_recipe_cost()))
             except Exception:
-                cost_unit = float(getattr(self.menu_item, "cost_price", 0.0))
+                cost_unit = Decimal(str(getattr(self.menu_item, "cost_price", 0.0) or 0.0))
 
         return self.compute_total(), self.compute_cost(cost_unit)
 
     # ============================================================
     # 🧮 Sérialisation
     # ============================================================
+
     def as_dict(self) -> dict:
         """Représentation simplifiée pour API / dashboard."""
         return {
             "id": self.id,
             "store_id": self.store_id,
+            "store_name": getattr(self.store, "name", None),
             "order_id": self.order_id,
             "menu_item_id": self.menu_item_id,
             "menu_item_name": getattr(self.menu_item, "name", None),
-            "quantity": self.quantity,
-            "unit_price": self.unit_price,
-            "total_price": self.total_price,
-            "total_cost": self.total_cost,
+            "quantity": int(self.quantity or 0),
+            "unit_price": float(self.unit_price or 0.0),
+            "total_price": float(self.total_price or 0.0),
+            "total_cost": float(self.total_cost or 0.0),
             "sales_date": self.sales_date.isoformat() if self.sales_date else None,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
@@ -220,6 +229,7 @@ class Sale(Base):
     # ============================================================
     # 🧾 Représentation lisible
     # ============================================================
+
     def __repr__(self) -> str:
         return (
             f"<Sale(id={self.id}, store_id={self.store_id}, order_id={self.order_id}, "
