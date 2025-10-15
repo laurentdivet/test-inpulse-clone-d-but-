@@ -6,11 +6,6 @@ Modèle : CustomerOrder (Commandes clients)
 ------------------------------------------------------------
 Lie un client à un créneau de livraison et regroupe les
 CustomerOrderItems correspondants.
-
-Contraintes MySQL vérifiées :
- - fk_customer_orders_customer → customers.id
- - fk_customer_orders_slot → delivery_slots.id
- - Index : fk_customer_orders_slot (créé automatiquement par FK)
 ============================================================
 """
 
@@ -41,9 +36,6 @@ class CustomerOrder(Base):
         {"mysql_engine": "InnoDB", "mysql_collate": "utf8mb4_unicode_ci"},
     )
 
-    # ============================================================
-    # 🧱 Colonnes principales
-    # ============================================================
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
@@ -70,25 +62,13 @@ class CustomerOrder(Base):
         comment="Montant total TTC de la commande",
     )
 
-    # ============================================================
-    # ⚙️ Statut (ENUM réel MySQL)
-    # ============================================================
     status: Mapped[str] = mapped_column(
-        sa.Enum(
-            "pending",
-            "confirmed",
-            "delivered",
-            "cancelled",
-            name="order_status",
-        ),
+        sa.Enum("pending", "confirmed", "delivered", "cancelled", name="order_status"),
         nullable=False,
         server_default=text("'pending'"),
         comment="Statut de la commande (enum MySQL réel)",
     )
 
-    # ============================================================
-    # 🕓 Dates de création / mise à jour
-    # ============================================================
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime,
         nullable=False,
@@ -108,13 +88,14 @@ class CustomerOrder(Base):
     # ============================================================
     customer: Mapped["Customer"] = relationship(
         "Customer",
-        back_populates="orders",
+        back_populates="customer_orders",  # ✅ corrigé (avant : orders)
         lazy="selectin",
+        doc="Client ayant passé la commande (API publique).",
     )
 
     delivery_slot: Mapped["DeliverySlot"] = relationship(
         "DeliverySlot",
-        back_populates="orders",
+        back_populates="customer_orders",  # ✅ corrigé pour cohérence
         lazy="selectin",
     )
 
@@ -125,20 +106,12 @@ class CustomerOrder(Base):
         lazy="selectin",
     )
 
-    # ============================================================
-    # ⚙️ Méthodes utilitaires
-    # ============================================================
     def compute_total(self) -> float:
-        """Recalcule le montant total TTC de la commande à partir des items."""
         if not self.items:
             return 0.0
         return round(sum(i.compute_total() for i in self.items), 2)
 
-    # ============================================================
-    # 🧮 Sérialisation JSON
-    # ============================================================
     def as_dict(self) -> dict:
-        """Retourne une représentation JSON complète de la commande."""
         return {
             "id": self.id,
             "customer_id": self.customer_id,
@@ -150,9 +123,6 @@ class CustomerOrder(Base):
             "items": [item.as_dict() for item in self.items] if self.items else [],
         }
 
-    # ============================================================
-    # 🧾 Représentation lisible
-    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<CustomerOrder(id={self.id}, customer_id={self.customer_id}, "

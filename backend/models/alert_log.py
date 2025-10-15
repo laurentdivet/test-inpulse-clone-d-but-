@@ -6,6 +6,10 @@
 ------------------------------------------------------------
 Journalise les alertes critiques, erreurs et anomalies
 rencontrées pendant l’exécution des pipelines.
+
+Relations :
+- PipelineRun (alerte générée par une exécution)
+- SupplierOrder (alerte liée à une commande fournisseur)
 ============================================================
 """
 
@@ -26,6 +30,7 @@ class AlertLog(Base):
 
     __tablename__ = "alert_logs"
     __module__ = "backend.models.alert_log"
+
     __table_args__ = (
         sa.Index("ix_alertlog_level", "level"),
         sa.Index("ix_alertlog_created_at", "created_at"),
@@ -35,6 +40,10 @@ class AlertLog(Base):
             "mysql_collate": "utf8mb4_unicode_ci",
         },
     )
+
+    # ============================================================
+    # 🧱 Colonnes principales
+    # ============================================================
 
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
@@ -49,6 +58,14 @@ class AlertLog(Base):
         nullable=True,
         index=True,
         comment="PipelineRun à l’origine de l’alerte (facultatif)",
+    )
+
+    supplier_order_id: Mapped[int | None] = mapped_column(
+        mysql.BIGINT(unsigned=True),
+        sa.ForeignKey("supplier_orders.id", ondelete="SET NULL", onupdate="CASCADE"),
+        nullable=True,
+        index=True,
+        comment="Commande fournisseur liée à cette alerte (facultatif)",
     )
 
     level: Mapped[str] = mapped_column(
@@ -71,6 +88,11 @@ class AlertLog(Base):
         comment="Horodatage de création de l’alerte",
     )
 
+    # ============================================================
+    # 🔗 Relations ORM
+    # ============================================================
+
+    # Lien vers le pipeline run à l’origine de l’alerte
     pipeline_run: Mapped["PipelineRun"] = relationship(
         "PipelineRun",
         back_populates="alerts",
@@ -78,5 +100,23 @@ class AlertLog(Base):
         doc="Lien vers l’exécution du pipeline à l’origine de l’alerte.",
     )
 
+    # Lien vers la commande fournisseur concernée
+    supplier_order: Mapped["SupplierOrder"] = relationship(
+        "SupplierOrder",
+        back_populates="alerts",
+        lazy="selectin",
+        doc="Lien optionnel vers la commande fournisseur associée à cette alerte.",
+    )
+
+    # ============================================================
+    # 🧾 Représentation lisible
+    # ============================================================
+
     def __repr__(self):
-        return f"<AlertLog(id={self.id}, level={self.level}, message='{self.message[:40]}...')>"
+        msg_preview = (self.message[:40] + "...") if self.message else "—"
+        return (
+            f"<AlertLog(id={self.id}, level={self.level}, "
+            f"pipeline_run_id={self.pipeline_run_id}, "
+            f"supplier_order_id={self.supplier_order_id}, "
+            f"msg='{msg_preview}')>"
+        )

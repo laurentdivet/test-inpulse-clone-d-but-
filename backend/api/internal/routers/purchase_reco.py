@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
 from datetime import datetime
 from db import get_db
-from backend.models.forecast_details import ForecastDetail
+from backend.models.forecast_detail import ForecastDetail
 from backend.models.recipes import Recipe
 from backend.models.ingredients import Ingredient
 from backend.models.inventory_items import InventoryItem

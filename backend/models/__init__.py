@@ -9,13 +9,14 @@ pour le backend Inpulse-AI Clone / Délice’Go.
 
 🎯 Objectifs :
 - Charger tous les modèles ORM dans un registre unique (Base.metadata)
-- Éviter tout doublon de classe (notamment PipelineRun / Customer)
+- Éviter tout doublon de classe (ex. PipelineRun / SupplierOrder)
 - Servir de point d’import fiable pour Alembic, validate_schema.py
   et tous les scripts backend.
 ============================================================
 """
 
 from backend.db import Base
+from sqlalchemy.orm import configure_mappers
 
 # ============================================================
 # ⚙️ IMPORTS ORDONNÉS DES MODÈLES ORM
@@ -39,7 +40,7 @@ from backend.models.sales import Sale
 # --- Prévisions de ventes ---
 try:
     from backend.models.sales_forecast import SalesForecast
-    from backend.models.forecast_details import ForecastDetail
+    from backend.models.forecast_detail import ForecastDetail
 except ImportError as e:
     print(f"⚠️ Import partiel des modèles de prévision : {e}")
     SalesForecast = None
@@ -55,16 +56,29 @@ from backend.models.menu_item import MenuItem
 # --- Fournisseurs & achats ---
 from backend.models.supplier import Supplier
 from backend.models.supplier_items import SupplierItem
-from backend.models.supplier_orders import SupplierOrder
+from backend.models.supplier_order import SupplierOrder  # ✅ fichier corrigé (singulier)
 from backend.models.purchase import Purchase
 
 # --- Données météo ---
 from backend.models.weather_data import WeatherData
 
+# --- Monitoring & alertes ---
+from backend.models.alert_log import AlertLog  # ✅ ajouté pour cohérence ORM avec SupplierOrder
+
 # --- Espace client (API publique) ---
 from backend.models.customer_order import CustomerOrder
 from backend.models.customer_order_item import CustomerOrderItem
 from backend.models.delivery_slot import DeliverySlot
+
+# ============================================================
+# 🔧 CONFIGURATION DES MAPPINGS ORM
+# ============================================================
+# configure_mappers() force SQLAlchemy à initialiser toutes les relations
+# (utile si certaines dépendent d’un import tardif).
+# Cela élimine les erreurs du type :
+#   "reverse_property 'pipeline_run' ... does not reference mapper SupplierOrder"
+
+configure_mappers()
 
 # ============================================================
 # 🧩 EXPORT GLOBAL DES MODÈLES
@@ -101,6 +115,8 @@ __all__ = [
     "Purchase",
     # Données météo
     "WeatherData",
+    # Monitoring & alertes
+    "AlertLog",
     # Espace client (public)
     "CustomerOrder",
     "CustomerOrderItem",

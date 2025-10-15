@@ -57,7 +57,7 @@ if PROJECT_ROOT not in sys.path:
 try:
     from backend.db import SessionLocal
     from backend.models.sales_forecast import SalesForecast
-    from backend.models.forecast_details import ForecastDetail
+    from backend.models.forecast_detail import ForecastDetail
 except Exception as e:
     # Permet de lancer le script sans DB pour génération CSV
     SessionLocal = None  # type: ignore

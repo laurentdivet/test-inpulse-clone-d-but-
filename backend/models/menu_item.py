@@ -30,17 +30,20 @@ class MenuItem(Base):
     __module__ = "backend.models.menu_item"
 
     __table_args__ = (
-        # ⚠️ Noms alignés avec la DB (uq_name / uq_ean)
         sa.UniqueConstraint("name", name="uq_name"),
         sa.UniqueConstraint("ean", name="uq_ean"),
         sa.Index("ix_menuitem_name", "name"),
         sa.Index("ix_menuitem_category", "category"),
-        {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4", "mysql_collate": "utf8mb4_unicode_ci"},
+        {
+            "mysql_engine": "InnoDB",
+            "mysql_charset": "utf8mb4",
+            "mysql_collate": "utf8mb4_unicode_ci",
+        },
     )
 
-    # =======================
-    # Colonnes
-    # =======================
+    # =====================================================
+    # Colonnes principales
+    # =====================================================
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
@@ -48,7 +51,6 @@ class MenuItem(Base):
         comment="Identifiant unique du produit vendable",
     )
 
-    # ❗️Retrait de unique=True (déjà couvert par UniqueConstraint) pour éviter doublon d'index unique
     name: Mapped[str] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=False,
@@ -81,9 +83,9 @@ class MenuItem(Base):
         comment="Coût de revient (recette ou coût moyen €)",
     )
 
-    # =======================
+    # =====================================================
     # Clés étrangères
-    # =======================
+    # =====================================================
     recipe_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("recipes.id", ondelete="SET NULL", onupdate="CASCADE"),
@@ -100,11 +102,11 @@ class MenuItem(Base):
         comment="Fournisseur principal du produit",
     )
 
-    # =======================
+    # =====================================================
     # Métadonnées
-    # =======================
+    # =====================================================
     created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime,  # MySQL n'a pas de timezone sur DATETIME
+        sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
         comment="Date de création du produit",
@@ -117,9 +119,9 @@ class MenuItem(Base):
         comment="Dernière mise à jour du produit",
     )
 
-    # =======================
+    # =====================================================
     # Relations ORM
-    # =======================
+    # =====================================================
     recipe: Mapped["Recipe"] = relationship(
         "Recipe",
         back_populates="menu_item",
@@ -143,13 +145,12 @@ class MenuItem(Base):
         doc="Lignes de commande internes contenant ce produit.",
     )
 
-    # 👇 Ajoute la relation vers les commandes clients (espace public)
     customer_order_items: Mapped[list["CustomerOrderItem"]] = relationship(
         "CustomerOrderItem",
         back_populates="menu_item",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Lignes de commande client (espace public) contenant ce produit.",
+        doc="Lignes de commande client (espace public).",
     )
 
     sales: Mapped[list["Sale"]] = relationship(
@@ -160,12 +161,13 @@ class MenuItem(Base):
         doc="Historique des ventes associées à ce produit.",
     )
 
+    # ✅ Harmonisé : cohérent avec SalesForecast.menu_item
     sales_forecasts: Mapped[list["SalesForecast"]] = relationship(
         "SalesForecast",
         back_populates="menu_item",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Prévisions agrégées (SalesForecast).",
+        doc="Prévisions de ventes agrégées liées à ce produit (SalesForecast).",
     )
 
     forecast_details: Mapped[list["ForecastDetail"]] = relationship(
@@ -176,9 +178,9 @@ class MenuItem(Base):
         doc="Prévisions détaillées (ForecastDetail).",
     )
 
-    # =======================
-    # Utilitaires
-    # =======================
+    # =====================================================
+    # Méthodes utilitaires
+    # =====================================================
     def compute_recipe_cost(self) -> float:
         """Calcule le coût total de production à partir de la recette."""
         if not self.recipe or not getattr(self.recipe, "recipe_ingredients", None):

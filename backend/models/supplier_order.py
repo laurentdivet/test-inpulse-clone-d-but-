@@ -7,6 +7,8 @@
 Représente une commande passée à un fournisseur.
 Chaque commande peut être liée à un magasin et
 regroupe plusieurs lignes d’achat (purchases).
+Elle peut aussi être associée à des alertes (AlertLog)
+générées pendant le pipeline.
 ============================================================
 """
 
@@ -27,7 +29,7 @@ class SupplierOrder(Base):
     """
 
     __tablename__ = "supplier_orders"
-    __module__ = "backend.models.supplier_orders"
+    __module__ = "backend.models.supplier_order"
     __table_args__ = (
         sa.Index("ix_supplier_orders_supplier_id", "supplier_id"),
         sa.Index("ix_supplier_orders_store_id", "store_id"),
@@ -124,12 +126,15 @@ class SupplierOrder(Base):
         lazy="selectin",
         doc="Lignes d'achats associées à cette commande fournisseur.",
     )
+
     alerts: Mapped[list["AlertLog"]] = relationship(
-    "AlertLog",
-    back_populates="pipeline_run",
-    cascade="all, delete-orphan",
-    lazy="selectin",
+        "AlertLog",
+        back_populates="supplier_order",  # ✅ corrigé (avant : pipeline_run ❌)
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        doc="Alertes associées à cette commande fournisseur (monitoring pipeline, anomalies, etc.)",
     )
+
     # ============================================================
     # 🧾 Représentation lisible
     # ============================================================
@@ -139,4 +144,3 @@ class SupplierOrder(Base):
             f"<SupplierOrder(id={self.id}, supplier_id={self.supplier_id}, "
             f"store_id={self.store_id}, status='{self.status}', total={self.total_amount})>"
         )
-    

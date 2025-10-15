@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🧩 Modèle : SalesForecast (v10.1-stable)
+📊 Modèle : SalesForecast (v10.2 - cohérence ORM totale ✅)
 ------------------------------------------------------------
 Prévisions de ventes agrégées par date, article et magasin.
 
@@ -11,12 +11,11 @@ chiffre d’affaires pour un couple (menu_item_id, store_id, date).
 
 ✅ Aligné ORM ↔ MySQL
 ✅ Index cohérents (date, item, store)
-✅ Contraintes uniques harmonisées
+✅ Cohérence avec ForecastDetail, Store et MenuItem
 ============================================================
 """
 
 from __future__ import annotations
-
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -58,56 +57,57 @@ class SalesForecast(Base):
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique de la prévision"
+        comment="Identifiant unique de la prévision",
     )
 
     forecast_date: Mapped[sa.Date] = mapped_column(
         sa.Date,
         nullable=False,
-        index=False,
-        comment="Date de la prévision (jour cible)"
+        comment="Date de la prévision (jour cible)",
     )
 
     menu_item_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("menu_items.id", ondelete="CASCADE"),
+        sa.ForeignKey("menu_items.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
-        comment="Référence vers le produit du menu"
+        index=True,
+        comment="Produit concerné par la prévision",
     )
 
     store_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("stores.id", ondelete="CASCADE"),
+        sa.ForeignKey("stores.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
-        comment="Référence vers le magasin concerné"
+        index=True,
+        comment="Magasin concerné par la prévision",
     )
 
     predicted_qty: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
-        server_default=text("0"),
-        comment="Quantité prédite (unités vendues)"
+        server_default=text("0.0"),
+        comment="Quantité prédite (unités vendues)",
     )
 
     predicted_revenue: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
-        server_default=text("0"),
-        comment="Chiffre d’affaires prédit (€)"
+        server_default=text("0.0"),
+        comment="Chiffre d’affaires prédit (€)",
     )
 
     model_version: Mapped[str] = mapped_column(
         sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=False,
         server_default=text("'v1'"),
-        comment="Version du modèle de prédiction utilisé"
+        comment="Version du modèle de prédiction utilisé",
     )
 
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Horodatage de création de la prévision"
+        comment="Horodatage de création de la prévision",
     )
 
     # ============================================================
@@ -115,24 +115,24 @@ class SalesForecast(Base):
     # ============================================================
     menu_item: Mapped["MenuItem"] = relationship(
         "MenuItem",
-        back_populates="forecasts",
+        back_populates="sales_forecasts",  # ✅ cohérent avec menu_item.py
         lazy="selectin",
-        doc="Produit concerné par la prévision."
+        doc="Produit concerné par la prévision.",
     )
 
     store: Mapped["Store"] = relationship(
         "Store",
-        back_populates="forecasts",
+        back_populates="sales_forecasts",  # ✅ cohérent avec store.py
         lazy="selectin",
-        doc="Magasin concerné par la prévision."
+        doc="Magasin concerné par la prévision.",
     )
 
-    details: Mapped[list["ForecastDetail"]] = relationship(
+    forecast_details: Mapped[list["ForecastDetail"]] = relationship(
         "ForecastDetail",
-        back_populates="forecast",
+        back_populates="forecast",  # ✅ cohérent avec forecast_detail.py
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Détails journaliers ou horaires associés à cette prévision."
+        doc="Détails journaliers liés à la prévision.",
     )
 
     # ============================================================
@@ -158,6 +158,6 @@ class SalesForecast(Base):
         """Affichage lisible pour logs et debugging."""
         return (
             f"<SalesForecast(id={self.id}, date={self.forecast_date}, "
-            f"item={self.menu_item_id}, store={self.store_id}, "
+            f"menu_item_id={self.menu_item_id}, store_id={self.store_id}, "
             f"qty={self.predicted_qty}, revenue={self.predicted_revenue})>"
         )

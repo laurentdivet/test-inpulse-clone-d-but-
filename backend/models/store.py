@@ -2,9 +2,9 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🏪 Modèle : Store (harmonisé DB + cohérence ORM totale)
+🏪 Modèle : Store (harmonisé DB + cohérence ORM totale ✅)
 ------------------------------------------------------------
-Représente un point de vente physique (vitrine, corner,
+Représente un point de vente physique (vitrine, corner
 ou laboratoire de production).  
 Chaque store est lié à :
 - des ventes (Sale)
@@ -16,6 +16,7 @@ Chaque store est lié à :
 ============================================================
 """
 
+from __future__ import annotations
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
@@ -33,6 +34,7 @@ class Store(Base):
 
     __tablename__ = "stores"
     __module__ = "backend.models.store"
+
     __table_args__ = (
         sa.UniqueConstraint("code", name="uq_store_code"),
         sa.UniqueConstraint("name", name="uq_store_name"),
@@ -48,7 +50,6 @@ class Store(Base):
     # ============================================================
     # 🧱 Colonnes principales
     # ============================================================
-
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
@@ -93,7 +94,6 @@ class Store(Base):
     # ============================================================
     # 🕓 Métadonnées
     # ============================================================
-
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime,
         nullable=False,
@@ -157,7 +157,7 @@ class Store(Base):
         doc="Commandes fournisseurs émises par ce point de vente.",
     )
 
-    # --- Prévisions agrégées ---
+    # --- Prévisions agrégées (SalesForecast) ---
     sales_forecasts: Mapped[list["SalesForecast"]] = relationship(
         "SalesForecast",
         back_populates="store",
@@ -166,7 +166,7 @@ class Store(Base):
         doc="Prévisions de ventes agrégées associées à ce point de vente.",
     )
 
-    # --- Détails de prévisions ---
+    # --- Détails de prévisions (ForecastDetail) ---
     forecast_details: Mapped[list["ForecastDetail"]] = relationship(
         "ForecastDetail",
         back_populates="store",
@@ -178,7 +178,6 @@ class Store(Base):
     # ============================================================
     # 🧮 Méthodes utilitaires
     # ============================================================
-
     def as_dict(self) -> dict:
         """Retourne une représentation simplifiée du point de vente."""
         return {
@@ -195,7 +194,6 @@ class Store(Base):
     # ============================================================
     # 🧾 Représentation lisible
     # ============================================================
-
     def __repr__(self) -> str:
         return (
             f"<Store(id={self.id}, code='{self.code}', name='{self.name}', "

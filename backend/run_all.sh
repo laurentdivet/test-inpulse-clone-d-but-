@@ -110,3 +110,8 @@ echo "============================================================"
 echo "🎯 Pipeline complet terminé — statut final : $STATUS"
 echo "📅 Fin : $FINISHED_AT"
 echo "============================================================"
+echo "🧪 Running internal dashboard integration tests..."
+PYTHONPATH=. pytest -q backend/tests/test_internal_dashboard_endpoints.py -s || {
+  echo "❌ Tests échoués : arrêt du pipeline"
+  exit 1
+}

@@ -2,13 +2,13 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-Modèle : Customer (harmonisé DB)
+Modèle : Customer (harmonisé DB + ORM stable)
 ------------------------------------------------------------
 Représente un client (particulier ou professionnel).
 Permet d’historiser ses commandes et d’en extraire des statistiques :
-- chiffre d’affaires cumulé
-- date de dernière commande
-- statut actif/inactif
+ - chiffre d’affaires cumulé
+ - date de dernière commande
+ - statut actif/inactif
 ============================================================
 """
 
@@ -73,7 +73,6 @@ class Customer(Base):
         comment="Pays du client",
     )
 
-    # ✅ Harmonisation BOOLEAN / TINYINT(1)
     is_active: Mapped[bool] = mapped_column(
         sa.Boolean(create_constraint=False).with_variant(mysql.TINYINT(1), "mysql"),
         nullable=False,
@@ -103,7 +102,15 @@ class Customer(Base):
         back_populates="customer",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Commandes passées par ce client.",
+        doc="Commandes internes passées par ce client.",
+    )
+
+    customer_orders: Mapped[list["CustomerOrder"]] = relationship(
+        "CustomerOrder",
+        back_populates="customer",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        doc="Commandes client (API publique / e-commerce).",
     )
 
     # ============================================================
@@ -112,18 +119,20 @@ class Customer(Base):
     def total_spent(self) -> float:
         """Retourne le total dépensé par le client sur toutes ses commandes."""
         try:
-            if not self.orders:
-                return 0.0
-            return round(sum(float(order.total_amount or 0.0) for order in self.orders), 2)
+            total_internal = sum(float(o.total_amount or 0.0) for o in self.orders)
+            total_external = sum(float(o.total_amount or 0.0) for o in self.customer_orders)
+            return round(total_internal + total_external, 2)
         except Exception:
             return 0.0
 
     def last_order_date(self) -> datetime | None:
-        """Retourne la date de la dernière commande passée (ou None si aucune)."""
+        """Retourne la date de la dernière commande passée (toutes sources confondues)."""
         try:
-            if not self.orders:
-                return None
-            dates = [o.created_at for o in self.orders if o.created_at]
+            dates = []
+            if self.orders:
+                dates.extend([o.created_at for o in self.orders if o.created_at])
+            if self.customer_orders:
+                dates.extend([o.created_at for o in self.customer_orders if o.created_at])
             return max(dates) if dates else None
         except Exception:
             return None
@@ -132,7 +141,6 @@ class Customer(Base):
     # 🧮 Sérialisation
     # ============================================================
     def as_dict(self) -> dict:
-        """Retourne un dictionnaire complet pour API / dashboard."""
         return {
             "id": self.id,
             "name": self.name,
@@ -149,9 +157,6 @@ class Customer(Base):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
-    # ============================================================
-    # 🧾 Représentation lisible
-    # ============================================================
     def __repr__(self) -> str:
         return (
             f"<Customer(id={self.id}, name='{self.name}', "
