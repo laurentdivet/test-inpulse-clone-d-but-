@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # =============================================================
-# 🚀 Script : run_sql_migrations.sh (version stable corrigée ✅)
+# 🚀 Script : run_sql_migrations.sh  (v1.2-stable)
 # -------------------------------------------------------------
 # Exécute toutes les migrations SQL contenues dans backend/models/sql/
-# dans l'ordre alphabétique, de façon idempotente.
+# dans l'ordre alphabétique, de façon idempotente et loguée.
+#
+# Chaque exécution est tracée dans backend/logs/sql_migrations.log
+# avec horodatage et code couleur dans la console.
 #
 # Usage :
 #   bash backend/scripts/run_sql_migrations.sh
@@ -11,36 +14,57 @@
 
 set -euo pipefail
 
-# === Configuration de la base ===
+# === Configuration connexion MySQL ===
 DB_USER="inpulse"
 DB_PASS="SuperMotDePasseAI2025!"
 DB_HOST="127.0.0.1"
 DB_NAME="inpulse"
 SQL_DIR="backend/models/sql"
+LOG_DIR="backend/logs"
+LOG_FILE="$LOG_DIR/sql_migrations.log"
 
-echo ""
-echo "🔎 Exécution des migrations SQL dans $SQL_DIR ..."
-echo "------------------------------------------------------------"
+mkdir -p "$LOG_DIR"
 
-# === Parcours de tous les fichiers SQL dans le dossier ===
-for file in "$SQL_DIR"/*.sql; do
+# === Couleurs terminal ===
+GREEN="\033[1;32m"
+YELLOW="\033[1;33m"
+RED="\033[1;31m"
+BLUE="\033[1;34m"
+RESET="\033[0m"
+
+# === Fonction de log avec timestamp ===
+log() {
+  local color="$1"
+  local level="$2"
+  local msg="$3"
+  local ts
+  ts=$(date '+%Y-%m-%d %H:%M:%S')
+  echo -e "${color}🕒 [${ts}] [${level}]${RESET} ${msg}" | tee -a "$LOG_FILE"
+}
+
+# === Début d’exécution ===
+log "$BLUE" "INFO" "Exécution des migrations SQL depuis : ${SQL_DIR}"
+log "$BLUE" "INFO" "Base de données : ${DB_NAME} (${DB_USER}@${DB_HOST})"
+
+# === Boucle sur chaque fichier SQL ===
+for file in $(ls "$SQL_DIR"/*.sql 2>/dev/null | sort); do
   filename=$(basename "$file")
 
-  # 🚫 Exclure certains fichiers déjà appliqués et stables
+  # 🧹 Exclusion optionnelle de fichiers déjà appliqués
   if [[ "$filename" == "cleanup_forecastdetail_index.sql" ]]; then
-    echo "⏭️  Ignoré : $filename (déjà appliqué et stable)"
+    log "$YELLOW" "SKIP" "Ignoré : $filename (déjà appliqué et stable)"
     continue
   fi
 
-  echo "🚀 Application de la migration : $filename"
-  if mysql -u "$DB_USER" -p"$DB_PASS" -h "$DB_HOST" -D "$DB_NAME" < "$file"; then
-    echo "✅ Migration appliquée avec succès : $filename"
+  log "$BLUE" "RUN" "Application de la migration : $filename"
+  if mysql -u"$DB_USER" -p"$DB_PASS" -h"$DB_HOST" -D"$DB_NAME" < "$file" >>"$LOG_FILE" 2>&1; then
+    log "$GREEN" "OK" "Migration réussie : $filename"
   else
-    echo "❌ Erreur lors de l’exécution de : $filename"
+    log "$RED" "ERROR" "Échec lors de l’exécution : $filename"
+    exit 1
   fi
-  echo "------------------------------------------------------------"
 done
 
-echo "🎯 Toutes les migrations SQL ont été traitées."
-echo "✅ Fin du script run_sql_migrations.sh"
-echo ""
+# === Fin d’exécution ===
+log "$GREEN" "DONE" "Toutes les migrations SQL ont été exécutées avec succès."
+echo -e "${GREEN}✅ Migrations terminées. Rapport complet : ${LOG_FILE}${RESET}"
