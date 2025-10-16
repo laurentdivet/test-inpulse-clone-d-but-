@@ -2,25 +2,25 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-📊 Modèle : SalesForecast (Délice’Go v10.3 Stable ✅)
+📈 Modèle : SalesForecast (Délice’Go v10.4 Stable ✅)
 ------------------------------------------------------------
-Prévisions de ventes agrégées par date, article et magasin.
+Prévisions agrégées des ventes :
+ - par produit (MenuItem)
+ - par point de vente (Store)
+ - pour une date donnée (date)
+Générées par une exécution du pipeline (PipelineRun).
 
-Chaque ligne correspond à la prédiction d’un volume et d’un
-chiffre d’affaires pour un couple (menu_item_id, store_id, date).
-
-✅ Aligné ORM ↔ MySQL
-✅ Index cohérents (date, item, store)
-✅ Cohérence totale avec ForecastDetail, Store et MenuItem
+Chaque prévision peut comporter plusieurs détails (ForecastDetail)
+pour des analyses fines (jour, heure, météo, etc.).
 ============================================================
 """
 
 from __future__ import annotations
-from decimal import Decimal
+from datetime import datetime, date as date_type
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func, text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.db import Base
 
 
@@ -28,7 +28,7 @@ class SalesForecast(Base):
     """
     Table : sales_forecasts
     -----------------------
-    Contient les prévisions de ventes agrégées par produit, date et magasin.
+    Contient les prévisions agrégées de ventes par produit et magasin.
     """
 
     __tablename__ = "sales_forecasts"
@@ -36,12 +36,13 @@ class SalesForecast(Base):
 
     __table_args__ = (
         sa.UniqueConstraint(
-            "forecast_date", "menu_item_id", "store_id",
+            "store_id", "menu_item_id", "date",
             name="uq_salesforecast_unique_key"
         ),
-        sa.Index("ix_salesforecast_date", "forecast_date"),
-        sa.Index("ix_salesforecast_menu_item_id", "menu_item_id"),
         sa.Index("ix_salesforecast_store_id", "store_id"),
+        sa.Index("ix_salesforecast_menu_item_id", "menu_item_id"),
+        sa.Index("ix_salesforecast_date", "date"),
+        sa.Index("ix_salesforecast_pipeline_run_id", "pipeline_run_id"),
         {
             "mysql_engine": "InnoDB",
             "mysql_charset": "utf8mb4",
@@ -60,60 +61,71 @@ class SalesForecast(Base):
         comment="Identifiant unique de la prévision",
     )
 
-    forecast_date: Mapped[sa.Date] = mapped_column(
-        sa.Date,
+    store_id: Mapped[int] = mapped_column(
+        mysql.BIGINT(unsigned=True),
+        sa.ForeignKey("stores.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
-        index=True,
-        comment="Date de la prévision (jour cible)",
+        comment="Magasin ou laboratoire concerné",
     )
 
     menu_item_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("menu_items.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
-        comment="Produit concerné par la prévision",
+        comment="Produit (MenuItem) concerné",
     )
 
-    store_id: Mapped[int] = mapped_column(
+    pipeline_run_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("stores.id", ondelete="CASCADE", onupdate="CASCADE"),
-        nullable=False,
-        comment="Magasin concerné par la prévision",
+        sa.ForeignKey("pipeline_runs.id", ondelete="SET NULL", onupdate="CASCADE"),
+        nullable=True,
+        index=True,
+        comment="Run du pipeline ayant généré cette prévision",
     )
 
-    predicted_qty: Mapped[Decimal] = mapped_column(
-        sa.Numeric(10, 2),
+    date: Mapped[date_type] = mapped_column(
+        sa.Date,
         nullable=False,
-        server_default=text("0.00"),
-        comment="Quantité prédite (unités vendues)",
+        index=True,
+        comment="Date cible de la prévision",
     )
 
-    predicted_revenue: Mapped[Decimal] = mapped_column(
-        sa.Numeric(12, 2),
+    predicted_quantity: Mapped[float] = mapped_column(
+        sa.Float,
         nullable=False,
-        server_default=text("0.00"),
-        comment="Chiffre d’affaires prédit (€ TTC)",
+        server_default=text("0"),
+        comment="Quantité totale prévisionnelle pour ce produit/date",
     )
 
-    model_version: Mapped[str] = mapped_column(
-        sa.String(50),
+    predicted_revenue: Mapped[float] = mapped_column(
+        sa.Float,
         nullable=False,
-        server_default=text("'v1'"),
-        comment="Version du modèle de prédiction utilisé",
+        server_default=text("0"),
+        comment="Chiffre d’affaires prévisionnel (€ TTC)",
     )
 
-    created_at: Mapped[sa.DateTime] = mapped_column(
+    confidence: Mapped[float | None] = mapped_column(
+        sa.Float,
+        nullable=True,
+        server_default=text("0"),
+        comment="Niveau de confiance de la prévision (0.0 → 1.0)",
+    )
+
+    # ============================================================
+    # 🕓 Métadonnées
+    # ============================================================
+
+    created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=False),
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Horodatage de création de la prévision",
+        comment="Date de création de la prévision",
     )
 
-    updated_at: Mapped[sa.DateTime] = mapped_column(
+    updated_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=False),
         nullable=False,
-        server_default=text("CURRENT_TIMESTAMP"),
-        onupdate=text("CURRENT_TIMESTAMP"),
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         comment="Dernière mise à jour de la prévision",
     )
 
@@ -121,20 +133,25 @@ class SalesForecast(Base):
     # 🔗 Relations ORM
     # ============================================================
 
-    menu_item: Mapped["MenuItem"] = relationship(
-        "MenuItem",
-        back_populates="sales_forecasts",
-        lazy="selectin",
-        passive_deletes=True,
-        doc="Produit (MenuItem) concerné par cette prévision.",
-    )
-
     store: Mapped["Store"] = relationship(
         "Store",
-        back_populates="sales_forecasts",
+        back_populates="forecasts",
         lazy="selectin",
-        passive_deletes=True,
-        doc="Magasin associé à la prévision.",
+        doc="Point de vente associé à cette prévision.",
+    )
+
+    menu_item: Mapped["MenuItem"] = relationship(
+        "MenuItem",
+        back_populates="forecasts",
+        lazy="selectin",
+        doc="Produit concerné par cette prévision.",
+    )
+
+    pipeline_run: Mapped["PipelineRun | None"] = relationship(
+        "PipelineRun",
+        back_populates="forecasts",
+        lazy="selectin",
+        doc="Exécution du pipeline ayant généré cette prévision.",
     )
 
     forecast_details: Mapped[list["ForecastDetail"]] = relationship(
@@ -142,59 +159,37 @@ class SalesForecast(Base):
         back_populates="forecast",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Détails associés à cette prévision (granularité horaire ou par facteur).",
+        doc="Détails journaliers ou horaires liés à cette prévision.",
     )
 
     # ============================================================
     # ⚙️ Méthodes utilitaires
     # ============================================================
 
-    def compute_accuracy(self, actual_qty: float | Decimal) -> float:
-        """
-        Calcule la précision de la prévision (% exactitude).
-        Exemple : 95.4 pour 95,4 %.
-        """
-        try:
-            actual = float(actual_qty or 0.0)
-            predicted = float(self.predicted_qty or 0.0)
-            if actual <= 0:
-                return 0.0
-            return round(100 * (1 - abs(predicted - actual) / actual), 2)
-        except Exception:
-            return 0.0
-
-    def absolute_error(self, actual_qty: float | Decimal) -> float:
-        """Retourne l’erreur absolue entre la prévision et la valeur réelle."""
-        try:
-            return round(abs(float(self.predicted_qty or 0) - float(actual_qty or 0)), 2)
-        except Exception:
-            return 0.0
-
     def as_dict(self) -> dict:
-        """Retourne une version sérialisable pour API / dashboard."""
+        """Retourne une représentation JSON pour API / dashboard."""
         return {
             "id": self.id,
-            "forecast_date": self.forecast_date.isoformat() if self.forecast_date else None,
-            "menu_item_id": self.menu_item_id,
-            "menu_item_name": getattr(self.menu_item, "name", None),
             "store_id": self.store_id,
             "store_name": getattr(self.store, "name", None),
-            "predicted_qty": float(self.predicted_qty or 0.0),
+            "menu_item_id": self.menu_item_id,
+            "menu_item_name": getattr(self.menu_item, "name", None),
+            "pipeline_run_id": self.pipeline_run_id,
+            "date": self.date.isoformat() if self.date else None,
+            "predicted_quantity": float(self.predicted_quantity or 0.0),
             "predicted_revenue": float(self.predicted_revenue or 0.0),
-            "model_version": self.model_version,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+            "confidence": float(self.confidence or 0.0),
+            "created_at": (
+                self.created_at.isoformat() if self.created_at else None
+            ),
+            "updated_at": (
+                self.updated_at.isoformat() if self.updated_at else None
+            ),
         }
-
-    # ============================================================
-    # 🧾 Représentation lisible
-    # ============================================================
 
     def __repr__(self) -> str:
         """Affichage lisible pour logs et debugging."""
         return (
-            f"<SalesForecast(id={self.id}, date={self.forecast_date}, "
-            f"menu_item_id={self.menu_item_id}, store_id={self.store_id}, "
-            f"qty={self.predicted_qty}, revenue={self.predicted_revenue}, "
-            f"model='{self.model_version}')>"
+            f"<SalesForecast(id={self.id}, store={self.store_id}, item={self.menu_item_id}, "
+            f"date={self.date}, qty={self.predicted_quantity}, rev={self.predicted_revenue})>"
         )

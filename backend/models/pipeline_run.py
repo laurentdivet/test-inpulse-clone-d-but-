@@ -2,18 +2,18 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🧩 Modèle : PipelineRun (version monitoring harmonisée ✅)
+🧩 Modèle : PipelineRun (Délice’Go v10.4 Stable ✅)
 ------------------------------------------------------------
-Journalise chaque exécution complète du pipeline Inpulse-AI Clone :
-- Préparation du dataset
-- Entraînement du modèle
-- Génération des prédictions
-- Insertion et rafraîchissement des dashboards
+Journalise chaque exécution complète du pipeline :
+ - Préparation du dataset
+ - Entraînement du modèle
+ - Génération des prévisions
+ - Insertion en base et rafraîchissement des dashboards
 
-Ce modèle alimente le monitoring :
-  - Cron Health
-  - Alertes (Slack / Discord / Email)
-  - Tableaux de bord de performance
+💡 Sert aussi au monitoring :
+ - Cron Health / Pipeline status
+ - Alertes (Slack, Discord, Email)
+ - Suivi des durées et erreurs
 ============================================================
 """
 
@@ -28,8 +28,7 @@ class PipelineRun(Base):
     """
     Table : pipeline_runs
     ---------------------
-    Représente une exécution complète du pipeline :
-    dataset → entraînement → prédiction → insertion → dashboard.
+    Représente une exécution complète du pipeline Inpulse-AI Clone.
     """
 
     __tablename__ = "pipeline_runs"
@@ -38,6 +37,7 @@ class PipelineRun(Base):
     __table_args__ = (
         sa.Index("ix_pipelinerun_type", "run_type"),
         sa.Index("ix_pipelinerun_status", "status"),
+        sa.Index("ix_pipelinerun_start_time", "start_time"),
         sa.Index("ix_pipelinerun_created_at", "created_at"),
         {
             "mysql_engine": "InnoDB",
@@ -85,17 +85,17 @@ class PipelineRun(Base):
     message: Mapped[str | None] = mapped_column(
         sa.Text(collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Message de log, résumé ou erreur éventuelle",
+        comment="Résumé ou erreur éventuelle du pipeline",
     )
 
     duration_seconds: Mapped[float | None] = mapped_column(
         sa.Float,
         nullable=True,
-        comment="Durée totale d’exécution du pipeline (en secondes)",
+        comment="Durée totale d’exécution (secondes)",
     )
 
     # ============================================================
-    # 👤 Référence utilisateur (clé étrangère explicite)
+    # 👤 Référence utilisateur
     # ============================================================
 
     user_id: Mapped[int | None] = mapped_column(
@@ -107,45 +107,45 @@ class PipelineRun(Base):
     )
 
     # ============================================================
-    # 🕓 Horodatages
+    # 🕓 Horodatages (MySQL sans timezone)
     # ============================================================
 
     start_time: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+        sa.DateTime(timezone=False),
         nullable=False,
-        server_default=func.now(),
-        comment="Horodatage de début d’exécution du pipeline",
+        server_default=func.current_timestamp(),
+        comment="Horodatage du début d’exécution",
     )
 
     end_time: Mapped[sa.DateTime | None] = mapped_column(
-        sa.DateTime(timezone=True),
+        sa.DateTime(timezone=False),
         nullable=True,
-        comment="Horodatage de fin d’exécution du pipeline (si terminé)",
+        comment="Horodatage de fin (si terminé)",
     )
 
     created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+        sa.DateTime(timezone=False),
         nullable=False,
-        server_default=func.now(),
+        server_default=func.current_timestamp(),
         comment="Date de création de l’enregistrement",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+        sa.DateTime(timezone=False),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
-        comment="Dernière mise à jour automatique du run",
+        comment="Dernière mise à jour du run",
     )
 
     # ============================================================
     # 🔗 Relations ORM
     # ============================================================
 
-    user: Mapped["User"] = relationship(
+    user: Mapped["User | None"] = relationship(
         "User",
         back_populates="pipeline_runs",
         lazy="joined",
-        doc="Utilisateur ayant lancé ce run (s’il existe).",
+        doc="Utilisateur ayant déclenché ce run.",
     )
 
     alerts: Mapped[list["AlertLog"]] = relationship(
@@ -156,19 +156,29 @@ class PipelineRun(Base):
         doc="Alertes ou erreurs associées à ce run de pipeline.",
     )
 
+    # ⚠️ Nom harmonisé avec SalesForecast.pipeline_run (back_populates="forecasts")
+    forecasts: Mapped[list["SalesForecast"]] = relationship(
+        "SalesForecast",
+        back_populates="pipeline_run",
+        cascade="save-update, merge",
+        passive_deletes=True,
+        lazy="selectin",
+        doc="Prévisions générées par cette exécution du pipeline.",
+    )
+
     # ============================================================
     # ⚙️ Méthodes utilitaires
     # ============================================================
 
     def mark_running(self, session):
-        """Marque le run comme en cours d’exécution."""
+        """Passe le run en statut RUNNING."""
         self.status = "RUNNING"
         self.start_time = func.now()
         session.add(self)
         session.commit()
 
     def mark_finished(self, session, success: bool, duration: float, message: str | None = None):
-        """Met à jour le statut final du run."""
+        """Met à jour le statut final (SUCCESS / FAILED) avec durée et message."""
         self.status = "SUCCESS" if success else "FAILED"
         self.end_time = func.now()
         self.duration_seconds = duration
@@ -178,18 +188,15 @@ class PipelineRun(Base):
         session.commit()
 
     def log_alert(self, session, level: str, message: str):
-        """
-        Crée une alerte liée à ce run.
-        Exemple : self.log_alert(session, 'ERROR', 'Échec de prédiction')
-        """
-        from backend.models.alert_log import AlertLog  # import local pour éviter les boucles
+        """Crée une alerte (log, Slack, email) liée à ce run."""
+        from backend.models.alert_log import AlertLog
         alert = AlertLog(pipeline_run_id=self.id, level=level, message=message)
         session.add(alert)
         session.commit()
         return alert
 
     def as_dict(self) -> dict:
-        """Retourne un dictionnaire sérialisable du run."""
+        """Retourne une représentation JSON complète du run."""
         return {
             "id": self.id,
             "run_type": self.run_type,

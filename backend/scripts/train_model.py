@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ===============================================================
- Script : train_model.py
+🧠 Script : train_model.py (v10.3 Stable ✅)
 ---------------------------------------------------------------
 🎯 Entraîne un modèle XGBoost à partir du dataset généré par
 `prepare_dataset.py` et sauvegarde le modèle entraîné dans :
@@ -17,6 +17,7 @@
 ===============================================================
 """
 
+from __future__ import annotations
 import os
 import sys
 from datetime import datetime
@@ -35,12 +36,10 @@ PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))    # racine proj
 EXPORT_DIR = os.path.join(BACKEND_DIR, "exports")
 MODEL_DIR = os.path.join(BACKEND_DIR, "models", "ml")
 
-# PYTHONPATH dynamique
 for path in (BACKEND_DIR, PROJECT_ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-# Chargement .env
 dotenv_backend = os.path.join(BACKEND_DIR, ".env")
 dotenv_root = os.path.join(PROJECT_ROOT, ".env")
 if os.path.exists(dotenv_backend):
@@ -51,9 +50,8 @@ elif os.path.exists(dotenv_root):
 os.makedirs(EXPORT_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
 
-
 # ============================================================
-# 📥 1️⃣ — Chargement du dataset
+# 📥 Chargement du dataset
 # ============================================================
 def load_dataset(latest_only: bool = True) -> pd.DataFrame:
     """Charge le dataset le plus récent généré par `prepare_dataset.py`."""
@@ -73,7 +71,7 @@ def load_dataset(latest_only: bool = True) -> pd.DataFrame:
     if df.empty:
         raise ValueError("⚠️ Le dataset chargé est vide.")
 
-    # Normalisation des noms de colonnes
+    # Normalisation des noms
     if "date" not in df.columns:
         alt_date = next((c for c in ["sales_date", "day", "timestamp"] if c in df.columns), None)
         if alt_date:
@@ -84,7 +82,7 @@ def load_dataset(latest_only: bool = True) -> pd.DataFrame:
     if "quantity" in df.columns and "qty" not in df.columns:
         df.rename(columns={"quantity": "qty"}, inplace=True)
 
-    # Nettoyage de base
+    # Nettoyage
     df["date"] = pd.to_datetime(df["date"], errors="coerce")
     df = df.dropna(subset=["price", "qty"], how="any")
     df = df[(df["price"] >= 0) & (df["qty"] >= 0)]
@@ -92,9 +90,8 @@ def load_dataset(latest_only: bool = True) -> pd.DataFrame:
     print(f"📊 Dataset chargé : {len(df)} lignes, {len(df.columns)} colonnes.")
     return df
 
-
 # ============================================================
-# 🧩 2️⃣ — Préparation des features
+# 🧩 Préparation des features
 # ============================================================
 def prepare_features(df: pd.DataFrame):
     """Construit les features temporelles et numériques pour XGBoost."""
@@ -115,20 +112,18 @@ def prepare_features(df: pd.DataFrame):
     if missing:
         raise ValueError(f"⚠️ Colonnes manquantes : {missing}")
 
-    # Conversion en types numériques sûrs
+    # Conversion numérique
     df["price"] = pd.to_numeric(df["price"], errors="coerce").fillna(0).astype("float32")
     df["qty"] = pd.to_numeric(df["qty"], errors="coerce").fillna(0).astype("float32")
 
-    # Sélection finale
     X = df[["price", "weekday", "is_weekend", "month", "day"]]
     y = df["qty"]
 
     print(f"🧮 Features prêtes ({X.shape[0]} lignes, {X.shape[1]} colonnes).")
     return X, y
 
-
 # ============================================================
-# 🤖 3️⃣ — Entraînement du modèle XGBoost
+# 🤖 Entraînement du modèle XGBoost
 # ============================================================
 def train_xgboost(X: pd.DataFrame, y: pd.Series):
     """Entraîne un modèle XGBoost et retourne (model, rmse)."""
@@ -157,7 +152,7 @@ def train_xgboost(X: pd.DataFrame, y: pd.Series):
     print("🤖 Entraînement du modèle XGBoost…")
     model.fit(X_train, y_train)
 
-    # Évaluation simple (RMSE)
+    # Évaluation simple
     y_pred = model.predict(X_test)
     rmse = mean_squared_error(y_test, y_pred, squared=False)
     print(f"📈 RMSE (Root Mean Squared Error) = {rmse:.3f}")
@@ -167,9 +162,8 @@ def train_xgboost(X: pd.DataFrame, y: pd.Series):
 
     return model, rmse
 
-
 # ============================================================
-# 💾 4️⃣ — Sauvegarde du modèle
+# 💾 Sauvegarde du modèle
 # ============================================================
 def save_model(model: xgb.XGBRegressor, rmse: float) -> str:
     """Sauvegarde le modèle au format JSON + met à jour l’alias latest."""
@@ -188,12 +182,11 @@ def save_model(model: xgb.XGBRegressor, rmse: float) -> str:
     except Exception as e:
         raise RuntimeError(f"💥 Erreur de sauvegarde du modèle : {e}") from e
 
-
 # ============================================================
-# 🚀 5️⃣ — Main (intégré au pipeline)
+# 🚀 Fonction publique appelée par le pipeline
 # ============================================================
-def main(dataset_path: str | None = None) -> str:
-    """Pipeline complet d’entraînement du modèle XGBoost."""
+def train_model(dataset_path: str | None = None) -> str:
+    """Fonction principale appelée par le pipeline Délice’Go."""
     try:
         if dataset_path and os.path.exists(dataset_path):
             print(f"📦 Dataset spécifié : {dataset_path}")
@@ -211,13 +204,12 @@ def main(dataset_path: str | None = None) -> str:
         print(f"❌ Erreur durant l’entraînement du modèle : {e}")
         raise
 
-
 # ============================================================
-# 🧪 6️⃣ — CLI (debug local)
+# 🧪 CLI (debug local)
 # ============================================================
 if __name__ == "__main__":
     try:
-        model_path = main()
-        print(f"📂 Modèle disponible ici : {model_path}")
+        path = train_model()
+        print(f"📂 Modèle disponible ici : {path}")
     except Exception as e:
-        print(f"💥 Échec : {e}")
+        print(f"💥 Échec du script train_model.py : {e}")

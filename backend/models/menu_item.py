@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🍽️ Modèle : MenuItem (Délice’Go v10.3 Stable ✅)
+🍽️ Modèle : MenuItem (Délice’Go v10.4 Stable ✅)
 ------------------------------------------------------------
 Représente un produit vendable (plat, dessert, boisson...),
 lié à sa recette, son fournisseur, ses ventes et prévisions.
@@ -138,10 +138,11 @@ class MenuItem(Base):
     # =====================================================
     # 🔗 Relations ORM
     # =====================================================
+
     recipe: Mapped["Recipe | None"] = relationship(
         "Recipe",
         back_populates="menu_item",
-        foreign_keys="[MenuItem.recipe_id]",  # évite AmbiguousForeignKeysError
+        foreign_keys="[MenuItem.recipe_id]",
         uselist=False,
         lazy="selectin",
         doc="Recette associée à ce produit vendable.",
@@ -178,7 +179,7 @@ class MenuItem(Base):
         doc="Historique des ventes associées à ce produit.",
     )
 
-    sales_forecasts: Mapped[list["SalesForecast"]] = relationship(
+    forecasts: Mapped[list["SalesForecast"]] = relationship(
         "SalesForecast",
         back_populates="menu_item",
         cascade="all, delete-orphan",
@@ -189,9 +190,10 @@ class MenuItem(Base):
     forecast_details: Mapped[list["ForecastDetail"]] = relationship(
         "ForecastDetail",
         back_populates="menu_item",
-        cascade="all, delete-orphan",
+        cascade="save-update, merge",
+        passive_deletes=True,
         lazy="selectin",
-        doc="Prévisions détaillées par jour / magasin.",
+        doc="Prévisions détaillées par jour, heure ou magasin.",
     )
 
     production_batches: Mapped[list["ProductionBatch"]] = relationship(
@@ -202,7 +204,6 @@ class MenuItem(Base):
         doc="Lots de production liés à ce produit vendable (fabrication interne).",
     )
 
-    # --- BOM (Bill of Materials) / nomenclatures de production ---
     boms: Mapped[list["BOM"]] = relationship(
         "BOM",
         back_populates="menu_item",
@@ -214,6 +215,7 @@ class MenuItem(Base):
     # =====================================================
     # ⚙️ Méthodes utilitaires
     # =====================================================
+
     def compute_recipe_cost(self) -> float:
         """
         Calcule le coût total de production à partir de la recette :
@@ -248,6 +250,7 @@ class MenuItem(Base):
     # =====================================================
     # 🧮 Sérialisation
     # =====================================================
+
     def as_dict(self) -> dict:
         """Représentation complète du produit (API / dashboard)."""
         cost_value = self.compute_recipe_cost()
@@ -273,6 +276,7 @@ class MenuItem(Base):
     # =====================================================
     # 🧾 Représentation lisible
     # =====================================================
+
     def __repr__(self) -> str:
         return (
             f"<MenuItem(id={self.id}, name='{self.name}', category='{self.category}', "

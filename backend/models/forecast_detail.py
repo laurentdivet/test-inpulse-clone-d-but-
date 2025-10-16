@@ -4,23 +4,16 @@
 =====================================================================
 📈 Modèle : ForecastDetail (Délice’Go v10.3 Stable ✅)
 ---------------------------------------------------------------------
-Détaille les prévisions de ventes par jour, produit et point de vente.
+Détaille les prévisions de ventes pour un produit, un point de vente
+et une date donnée.
 
-Chaque ligne correspond à :
- - une date précise
- - un produit (MenuItem)
- - un point de vente (Store)
- - une prévision agrégée (SalesForecast)
+Chaque ligne est liée à une prévision agrégée (SalesForecast)
+et contient la granularité fine utilisée pour l’analyse.
 
 🎯 Utilisation :
- - Analyse détaillée des prévisions
- - Agrégations pour dashboards & reporting
- - Base pour la comparaison réel vs prévision
-
-Relations :
- - SalesForecast (forecast)
- - MenuItem (menu_item)
- - Store (store)
+ - Analyse journalière ou horaire
+ - Comparaison prévision vs ventes réelles
+ - Agrégations pour dashboards
 =====================================================================
 """
 
@@ -36,8 +29,7 @@ class ForecastDetail(Base):
     """
     Table : forecast_details
     -------------------------
-    Détail journalier des prévisions de ventes pour chaque produit
-    et point de vente.
+    Détails journaliers / horaires des prévisions de ventes.
     """
 
     __tablename__ = "forecast_details"
@@ -104,7 +96,7 @@ class ForecastDetail(Base):
         sa.Float,
         nullable=False,
         server_default=text("0.0"),
-        comment="Quantité prévisionnelle de vente (unités)",
+        comment="Quantité prévisionnelle (unités)",
     )
 
     predicted_revenue: Mapped[float] = mapped_column(
@@ -119,14 +111,14 @@ class ForecastDetail(Base):
     # ============================================================
 
     created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+        sa.DateTime(timezone=False),
         nullable=False,
         server_default=func.now(),
         comment="Date de création du détail de prévision",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+        sa.DateTime(timezone=False),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         comment="Dernière mise à jour du détail de prévision",
@@ -162,10 +154,7 @@ class ForecastDetail(Base):
     # ============================================================
 
     def compute_revenue(self, unit_price: float | None = None) -> float:
-        """
-        Calcule et met à jour le chiffre d’affaires prévisionnel.
-        Si aucun prix n’est fourni, utilise le prix du MenuItem associé.
-        """
+        """Calcule et met à jour le chiffre d’affaires prévisionnel."""
         try:
             if unit_price is None and getattr(self.menu_item, "selling_price", None):
                 unit_price = float(self.menu_item.selling_price or 0.0)
@@ -177,7 +166,7 @@ class ForecastDetail(Base):
         return self.predicted_revenue
 
     def as_dict(self) -> dict:
-        """Retourne une version sérialisable (API / dashboard)."""
+        """Retourne une version sérialisable pour API / dashboard."""
         return {
             "id": self.id,
             "sales_forecast_id": self.sales_forecast_id,
@@ -185,24 +174,15 @@ class ForecastDetail(Base):
             "menu_item_name": getattr(self.menu_item, "name", None),
             "store_id": self.store_id,
             "store_name": getattr(self.store, "name", None),
-            "forecast_date": (
-                self.forecast_date.isoformat() if self.forecast_date else None
-            ),
+            "forecast_date": self.forecast_date.isoformat() if self.forecast_date else None,
             "predicted_quantity": float(self.predicted_quantity or 0.0),
             "predicted_revenue": float(self.predicted_revenue or 0.0),
-            "created_at": (
-                self.created_at.isoformat() if self.created_at else None
-            ),
-            "updated_at": (
-                self.updated_at.isoformat() if self.updated_at else None
-            ),
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
-    # ============================================================
-    # 🧾 Représentation lisible
-    # ============================================================
-
     def __repr__(self) -> str:
+        """Affichage lisible pour debugging."""
         return (
             f"<ForecastDetail(id={self.id}, date={self.forecast_date}, "
             f"menu_item_id={self.menu_item_id}, store_id={self.store_id}, "

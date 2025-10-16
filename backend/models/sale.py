@@ -4,7 +4,7 @@
 ============================================================
 📦 Modèle : Sale (Délice’Go v10.3 Stable ✅)
 ------------------------------------------------------------
-- Cohérent avec seed_database_v3.py et update_costs.py
+- Compatible seed_database_v3.py et update_costs.py
 - Colonne total_cost 💰 (coût total de revient)
 - Colonne sales_date (avec “s”) pour compatibilité Dash/pipeline
 - Index et contraintes alignés avec MySQL
@@ -12,11 +12,14 @@
 """
 
 from __future__ import annotations
+
 from decimal import Decimal
+from typing import Optional
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.sql import func, text
 
 from backend.db import Base
 
@@ -37,7 +40,12 @@ class Sale(Base):
 
     __table_args__ = (
         # ⚠️ En MySQL, les NULL dans order_id ne bloquent pas l’unicité.
-        sa.UniqueConstraint("order_id", "menu_item_id", "sales_date", name="uq_sale_unique_key"),
+        sa.UniqueConstraint(
+            "order_id",
+            "menu_item_id",
+            "sales_date",
+            name="uq_sale_unique_key",
+        ),
         sa.Index("ix_sales_store_id", "store_id"),
         sa.Index("ix_sales_menu_item_id", "menu_item_id"),
         sa.Index("ix_sales_order_id", "order_id"),
@@ -67,7 +75,7 @@ class Sale(Base):
         comment="Point de vente associé",
     )
 
-    order_id: Mapped[int | None] = mapped_column(
+    order_id: Mapped[Optional[int]] = mapped_column(
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("orders.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
@@ -109,6 +117,7 @@ class Sale(Base):
         comment="Coût total de revient de la vente (€ HT estimé)",
     )
 
+    # ⚠️ Colonne attendue par le pipeline/prepare_dataset
     sales_date: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime(timezone=False),
         nullable=False,

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🏪 Modèle : Store (Délice’Go v10.3 Stable ✅)
+🏪 Modèle : Store (Délice’Go v10.4 Stable ✅)
 ------------------------------------------------------------
 Représente un point de vente physique (magasin, corner,
 ou laboratoire de production).
@@ -205,11 +205,10 @@ class Store(Base):
         doc="Lots de production gérés ou produits par ce point de vente.",
     )
 
-    sales_forecasts: Mapped[list["SalesForecast"]] = relationship(
+    forecasts: Mapped[list["SalesForecast"]] = relationship(
         "SalesForecast",
         back_populates="store",
-        cascade="save-update, merge",
-        passive_deletes=True,
+        cascade="all, delete-orphan",
         lazy="selectin",
         doc="Prévisions agrégées associées à ce point de vente.",
     )

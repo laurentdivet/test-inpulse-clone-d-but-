@@ -1,193 +1,138 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-============================================================
-🧠 Modèle : PipelineRun
-------------------------------------------------------------
-Journalise chaque exécution du pipeline :
-préparation dataset, entraînement, prévision, rafraîchissement, etc.
-============================================================
+====================================================================
+🚀 Script : run_pipeline.py (Délice’Go v10.3 – Debug Stable ✅)
+--------------------------------------------------------------------
+Exécute le pipeline complet de prévision :
+ 1️⃣ Préparation du dataset
+ 2️⃣ Entraînement du modèle
+ 3️⃣ Prédiction des ventes
+ 4️⃣ Insertion et rafraîchissement des dashboards
+
+🧠 Intégration complète :
+ - ORM `PipelineRun` (journalisation SQL)
+ - Log détaillé (backend/logs/pipeline_runs.log)
+ - Gestion des erreurs + rollback transaction
+====================================================================
 """
 
-import sqlalchemy as sa
-from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import func
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-from typing import Optional, Dict, Any
-from backend.db import Base
+import os
+import sys
+import time
+import logging
+from datetime import datetime
+from dotenv import load_dotenv
+
+# ============================================================
+# 🧩 Préparation du contexte projet
+# ============================================================
+BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+sys.path.append(BASE_DIR)
+
+from backend.db import SessionLocal
+from backend.models import PipelineRun
+from backend.scripts.prepare_dataset import prepare_dataset
+from backend.scripts.train_model import train_model
+from backend.scripts.predict_sales import predict_sales
+from backend.scripts.refresh_views import refresh_views
 
 
-class PipelineRun(Base):
-    """
-    Table : pipeline_runs
-    ----------------------
-    Journalise chaque exécution du pipeline (Inpulse-AI Clone).
-    """
+# ============================================================
+# ⚙️ Initialisation environnement et logging
+# ============================================================
+load_dotenv()
 
-    __tablename__ = "pipeline_runs"
-    __module__ = "backend.models.pipeline_run"
+LOG_DIR = os.path.join(BASE_DIR, "backend/logs")
+os.makedirs(LOG_DIR, exist_ok=True)
+LOG_FILE = os.path.join(LOG_DIR, "pipeline_runs.log")
 
-    __table_args__ = (
-        sa.Index("ix_pipelinerun_type", "run_type"),
-        sa.Index("ix_pipelinerun_status", "status"),
-        sa.Index("ix_pipelinerun_started_at", "started_at"),
-        {
-            "mysql_engine": "InnoDB",
-            "mysql_charset": "utf8mb4",
-            "mysql_collate": "utf8mb4_unicode_ci",
-        },
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=[
+        logging.FileHandler(LOG_FILE, encoding="utf-8"),
+        logging.StreamHandler(sys.stdout),
+    ],
+)
+logger = logging.getLogger(__name__)
+
+# ============================================================
+# 🚦 Fonction principale du pipeline
+# ============================================================
+def run_pipeline(run_type: str = "manual", debug: bool = False):
+    """Exécute le pipeline complet de prévision Délice’Go."""
+    start_time = time.time()
+    session = SessionLocal()
+
+    # 🔹 Créer un enregistrement PipelineRun
+    run = PipelineRun(
+        run_type=run_type,
+        status="running",
+        triggered_by="cron" if run_type != "manual" else "manual",
+        log_path=LOG_FILE,  # ✅ correction ici (plus log_file)
     )
+    session.add(run)
+    session.commit()
+    logger.info(f"🟢 Nouveau PipelineRun créé (ID={run.id}, type={run_type})")
 
-    # ============================================================
-    # 🧱 Colonnes principales
-    # ============================================================
+    try:
+        # Étape 1️⃣ – Préparation du dataset
+        dataset_path = prepare_dataset()
+        logger.info(f"✅ Dataset prêt : {dataset_path}")
 
-    id: Mapped[int] = mapped_column(
-        mysql.BIGINT(unsigned=True),
-        primary_key=True,
-        autoincrement=True,
-        comment="Identifiant unique du run du pipeline",
-    )
+        # Étape 2️⃣ – Entraînement du modèle
+        model_path = train_model(dataset_path)
+        logger.info(f"✅ Modèle entraîné : {model_path}")
 
-    run_type: Mapped[str] = mapped_column(
-        sa.String(50, collation="utf8mb4_unicode_ci"),
-        nullable=False,
-        comment="Type de run : manual, nightly, incremental, etc.",
-    )
+        # Étape 3️⃣ – Prédiction
+        predictions_path = predict_sales(model_path)
+        logger.info(f"✅ Prédictions générées : {predictions_path}")
 
-    status: Mapped[str] = mapped_column(
-        sa.String(20, collation="utf8mb4_unicode_ci"),
-        nullable=False,
-        default="pending",
-        comment="Statut du run : pending, running, success, failed",
-    )
+        # Étape 4️⃣ – Rafraîchissement des vues (optionnel)
+        try:
+            refresh_views()
+            logger.info("✅ Dashboards rafraîchis avec succès.")
+        except Exception as e:
+            logger.warning(f"⚠️ Rafraîchissement des dashboards échoué : {e}")
 
-    triggered_by: Mapped[Optional[str]] = mapped_column(
-        sa.String(100, collation="utf8mb4_unicode_ci"),
-        nullable=True,
-        comment="Origine du déclenchement : cron, api, test, etc.",
-    )
+        # ✅ Mise à jour du PipelineRun
+        run.status = "success"
+        run.dataset_path = dataset_path
+        run.model_path = model_path
+        run.predictions_path = predictions_path
+        run.ended_at = datetime.now()
+        run.duration_seconds = int(time.time() - start_time)
+        run.log_messages = "Pipeline exécuté avec succès."
+        session.commit()
 
-    started_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime,
-        nullable=False,
-        server_default=func.current_timestamp(),
-        comment="Horodatage du début d’exécution",
-    )
+        logger.info(f"🎉 Pipeline terminé avec succès (Run ID={run.id})")
 
-    ended_at: Mapped[Optional[sa.DateTime]] = mapped_column(
-        sa.DateTime,
-        nullable=True,
-        comment="Horodatage de fin d’exécution",
-    )
+    except Exception as e:
+        session.rollback()
+        run.status = "failed"
+        run.log_messages = f"Erreur pipeline : {e}"
+        run.ended_at = datetime.now()
+        run.duration_seconds = int(time.time() - start_time)
+        session.commit()
+        logger.error(f"❌ Échec du pipeline : {e}", exc_info=True)
 
-    duration_seconds: Mapped[Optional[int]] = mapped_column(
-        sa.Integer,
-        nullable=True,
-        comment="Durée totale d’exécution (en secondes)",
-    )
+    finally:
+        session.close()
+        logger.info("🔚 Session SQLAlchemy fermée.")
 
-    # ============================================================
-    # 🧾 Logs et métadonnées
-    # ============================================================
 
-    log_file: Mapped[Optional[str]] = mapped_column(
-        sa.String(255, collation="utf8mb4_unicode_ci"),
-        nullable=True,
-        comment="Chemin du fichier de logs généré par le pipeline",
-    )
+# ============================================================
+# 🧠 Point d’entrée CLI
+# ============================================================
+if __name__ == "__main__":
+    import argparse
 
-    log_messages: Mapped[Optional[str]] = mapped_column(
-        sa.Text(collation="utf8mb4_unicode_ci"),
-        nullable=True,
-        comment="Logs textuels ou messages associés à l’exécution",
-    )
+    parser = argparse.ArgumentParser(description="Exécution du pipeline Délice’Go")
+    parser.add_argument("--type", type=str, default="manual",
+                        help="Type de run : nightly, manual, incremental...")
+    parser.add_argument("--debug", action="store_true", help="Mode debug (log détaillé)")
+    args = parser.parse_args()
 
-    attachments: Mapped[Optional[Dict[str, Any]]] = mapped_column(
-        sa.JSON,
-        nullable=True,
-        comment="Métadonnées supplémentaires (résultats, fichiers, etc.)",
-    )
-
-    # ============================================================
-    # 📦 Liens avec les fichiers produits
-    # ============================================================
-
-    dataset_path: Mapped[Optional[str]] = mapped_column(
-        sa.String(255, collation="utf8mb4_unicode_ci"),
-        nullable=True,
-        comment="Chemin du dataset utilisé pour cette exécution",
-    )
-
-    model_path: Mapped[Optional[str]] = mapped_column(
-        sa.String(255, collation="utf8mb4_unicode_ci"),
-        nullable=True,
-        comment="Chemin du modèle entraîné ou rechargé",
-    )
-
-    predictions_path: Mapped[Optional[str]] = mapped_column(
-        sa.String(255, collation="utf8mb4_unicode_ci"),
-        nullable=True,
-        comment="Chemin du fichier de prévisions généré",
-    )
-
-    dashboard_summary: Mapped[Optional[str]] = mapped_column(
-        sa.Text(collation="utf8mb4_unicode_ci"),
-        nullable=True,
-        comment="Résumé textuel de la validation du dashboard (post-pipeline)",
-    )
-
-    note: Mapped[Optional[str]] = mapped_column(
-        sa.Text(collation="utf8mb4_unicode_ci"),
-        nullable=True,
-        comment="Notes ou remarques spécifiques à ce run",
-    )
-
-    # ============================================================
-    # 🔁 Relations ORM
-    # ============================================================
-
-    sales_forecasts = relationship(
-        "SalesForecast",
-        back_populates="pipeline_run",
-        cascade="all, delete-orphan",
-        lazy="selectin",
-    )
-
-    # ============================================================
-    # ⚙️ Méthodes utilitaires
-    # ============================================================
-
-    def __init__(self, **kwargs):
-        """Initialisation pratique pour les seeds ou tests."""
-        super().__init__(**kwargs)
-        if not getattr(self, "status", None):
-            self.status = "pending"
-
-    def as_dict(self) -> Dict[str, Any]:
-        """Retourne une version sérialisable du run."""
-        return {
-            "id": self.id,
-            "run_type": self.run_type,
-            "status": self.status,
-            "triggered_by": self.triggered_by,
-            "started_at": self.started_at.isoformat() if self.started_at else None,
-            "ended_at": self.ended_at.isoformat() if self.ended_at else None,
-            "duration_seconds": self.duration_seconds,
-            "log_file": self.log_file,
-            "log_messages": self.log_messages,
-            "dataset_path": self.dataset_path,
-            "model_path": self.model_path,
-            "predictions_path": self.predictions_path,
-            "dashboard_summary": self.dashboard_summary,
-            "note": self.note,
-        }
-
-    def __repr__(self) -> str:
-        """Affichage lisible dans les logs et tests."""
-        return (
-            f"<PipelineRun("
-            f"id={self.id}, type='{self.run_type}', status='{self.status}', "
-            f"started_at={self.started_at}, ended_at={self.ended_at}"
-            f")>"
-        )
+    logger.info(f"🚀 Lancement du pipeline ({args.type}, debug={args.debug}) ...")
+    run_pipeline(args.type, args.debug)
