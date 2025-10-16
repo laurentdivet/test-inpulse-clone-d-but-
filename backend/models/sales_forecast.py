@@ -166,6 +166,27 @@ class SalesForecast(Base):
     # ⚙️ Méthodes utilitaires
     # ============================================================
 
+    @property
+    def predicted_qty(self) -> float:
+        """Alias rétrocompatible pour predicted_quantity."""
+        return self.predicted_quantity
+
+    @predicted_qty.setter
+    def predicted_qty(self, value: float):
+        self.predicted_quantity = value
+
+    def compute_revenue(self, unit_price: float | None = None) -> float:
+        """Calcule le CA prévisionnel à partir du prix unitaire."""
+        try:
+            if unit_price is None and getattr(self.menu_item, "selling_price", None):
+                unit_price = float(self.menu_item.selling_price or 0.0)
+            self.predicted_revenue = round(
+                float(self.predicted_quantity or 0.0) * float(unit_price or 0.0), 2
+            )
+        except Exception:
+            self.predicted_revenue = 0.0
+        return self.predicted_revenue
+
     def as_dict(self) -> dict:
         """Retourne une représentation JSON pour API / dashboard."""
         return {
@@ -190,6 +211,7 @@ class SalesForecast(Base):
     def __repr__(self) -> str:
         """Affichage lisible pour logs et debugging."""
         return (
-            f"<SalesForecast(id={self.id}, store={self.store_id}, item={self.menu_item_id}, "
-            f"date={self.date}, qty={self.predicted_quantity}, rev={self.predicted_revenue})>"
+            f"<SalesForecast(id={self.id}, store={self.store_id}, "
+            f"item={self.menu_item_id}, date={self.date}, "
+            f"qty={self.predicted_quantity}, rev={self.predicted_revenue})>"
         )

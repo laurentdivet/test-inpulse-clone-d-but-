@@ -8,7 +8,7 @@ Représente un produit vendable (plat, dessert, boisson...),
 lié à sa recette, son fournisseur, ses ventes et prévisions.
 
 Inclut :
- - coût de revient (compute_recipe_cost)
+ - coût de revient calculé (compute_recipe_cost)
  - marge brute et taux de marge
  - intégration complète avec recettes, ventes, commandes, forecasts
  - lots de production (ProductionBatch)
@@ -40,6 +40,7 @@ class MenuItem(Base):
         sa.UniqueConstraint("ean", name="uq_menuitem_ean"),
         sa.Index("ix_menuitem_name", "name"),
         sa.Index("ix_menuitem_category", "category"),
+        sa.Index("ix_menuitem_is_active", "is_active"),
         {
             "mysql_engine": "InnoDB",
             "mysql_charset": "utf8mb4",
@@ -60,7 +61,7 @@ class MenuItem(Base):
     name: Mapped[str] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=False,
-        index=True,
+        unique=True,
         comment="Nom commercial du produit (ex: Pizza Margherita)",
     )
 
@@ -68,7 +69,6 @@ class MenuItem(Base):
         sa.String(13, collation="utf8mb4_unicode_ci"),
         nullable=True,
         unique=True,
-        index=True,
         comment="Code-barres EAN13 du produit conditionné (optionnel)",
     )
 
@@ -119,17 +119,17 @@ class MenuItem(Base):
     )
 
     # =====================================================
-    # 🕓 Métadonnées
+    # 🕓 Métadonnées (sans timezone pour MySQL)
     # =====================================================
     created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+        sa.DateTime(timezone=False),
         nullable=False,
-        server_default=func.now(),
+        server_default=func.current_timestamp(),
         comment="Date de création du produit",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+        sa.DateTime(timezone=False),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
         comment="Dernière mise à jour du produit",
@@ -138,7 +138,6 @@ class MenuItem(Base):
     # =====================================================
     # 🔗 Relations ORM
     # =====================================================
-
     recipe: Mapped["Recipe | None"] = relationship(
         "Recipe",
         back_populates="menu_item",
@@ -215,7 +214,6 @@ class MenuItem(Base):
     # =====================================================
     # ⚙️ Méthodes utilitaires
     # =====================================================
-
     def compute_recipe_cost(self) -> float:
         """
         Calcule le coût total de production à partir de la recette :
@@ -250,7 +248,6 @@ class MenuItem(Base):
     # =====================================================
     # 🧮 Sérialisation
     # =====================================================
-
     def as_dict(self) -> dict:
         """Représentation complète du produit (API / dashboard)."""
         cost_value = self.compute_recipe_cost()
@@ -276,12 +273,10 @@ class MenuItem(Base):
     # =====================================================
     # 🧾 Représentation lisible
     # =====================================================
-
     def __repr__(self) -> str:
         return (
-            f"<MenuItem(id={self.id}, name='{self.name}', category='{self.category}', "
-            f"price={self.selling_price}, cost={self.cost_price}, "
-            f"margin={self.gross_margin()} €, "
-            f"rate={self.gross_margin_rate()}%, "
-            f"supplier_id={self.supplier_id}, recipe_id={self.recipe_id})>"
+            f"<MenuItem(id={self.id}, name='{self.name}', ean='{self.ean}', "
+            f"category='{self.category}', price={self.selling_price}, "
+            f"cost={self.cost_price}, margin={self.gross_margin()} €, "
+            f"rate={self.gross_margin_rate()}%, active={self.is_active})>"
         )

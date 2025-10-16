@@ -78,11 +78,10 @@ class Store(Base):
         comment="Nom du point de vente (ex: Carrefour Bergerac)",
     )
 
-    store_type: Mapped[str] = mapped_column(
-        sa.Enum("LABO", "STORE", "CORNER", name="store_type_enum"),
-        nullable=False,
-        server_default=text("'STORE'"),
-        comment="LABO = production / STORE = magasin / CORNER = point réduit",
+    store_type: Mapped[str | None] = mapped_column(
+        sa.String(50),
+        nullable=True,
+        comment="Type du point de vente (ex: corner, laboratoire, magasin)",
     )
 
     city: Mapped[str | None] = mapped_column(
@@ -111,7 +110,7 @@ class Store(Base):
     )
 
     # ============================================================
-    # 🕓 Métadonnées (MySQL : pas de timezone)
+    # 🕓 Métadonnées
     # ============================================================
 
     created_at: Mapped[sa.DateTime] = mapped_column(
@@ -138,7 +137,6 @@ class Store(Base):
         cascade="save-update, merge",
         passive_deletes=True,
         lazy="selectin",
-        doc="Commandes internes passées dans ce point de vente.",
     )
 
     sales: Mapped[list["Sale"]] = relationship(
@@ -147,7 +145,6 @@ class Store(Base):
         cascade="save-update, merge",
         passive_deletes=True,
         lazy="selectin",
-        doc="Ventes effectuées dans ce point de vente.",
     )
 
     inventory_items: Mapped[list["InventoryItem"]] = relationship(
@@ -156,7 +153,6 @@ class Store(Base):
         cascade="save-update, merge",
         passive_deletes=True,
         lazy="selectin",
-        doc="Articles en stock dans ce point de vente.",
     )
 
     stock_movements_source: Mapped[list["StockMovement"]] = relationship(
@@ -166,7 +162,6 @@ class Store(Base):
         cascade="save-update, merge",
         passive_deletes=True,
         lazy="selectin",
-        doc="Mouvements sortants depuis ce magasin/labo.",
     )
 
     stock_movements_dest: Mapped[list["StockMovement"]] = relationship(
@@ -176,7 +171,6 @@ class Store(Base):
         cascade="save-update, merge",
         passive_deletes=True,
         lazy="selectin",
-        doc="Mouvements entrants vers ce magasin/labo.",
     )
 
     purchases: Mapped[list["Purchase"]] = relationship(
@@ -185,7 +179,6 @@ class Store(Base):
         cascade="save-update, merge",
         passive_deletes=True,
         lazy="selectin",
-        doc="Achats fournisseurs reçus dans ce point de vente.",
     )
 
     supplier_orders: Mapped[list["SupplierOrder"]] = relationship(
@@ -194,7 +187,6 @@ class Store(Base):
         cascade="save-update, merge",
         passive_deletes=True,
         lazy="selectin",
-        doc="Commandes fournisseurs émises par ce point de vente.",
     )
 
     production_batches: Mapped[list["ProductionBatch"]] = relationship(
@@ -202,7 +194,6 @@ class Store(Base):
         back_populates="store",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Lots de production gérés ou produits par ce point de vente.",
     )
 
     forecasts: Mapped[list["SalesForecast"]] = relationship(
@@ -210,7 +201,6 @@ class Store(Base):
         back_populates="store",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Prévisions agrégées associées à ce point de vente.",
     )
 
     forecast_details: Mapped[list["ForecastDetail"]] = relationship(
@@ -219,7 +209,6 @@ class Store(Base):
         cascade="save-update, merge",
         passive_deletes=True,
         lazy="selectin",
-        doc="Détails des prévisions par jour et produit.",
     )
 
     customer_orders: Mapped[list["CustomerOrder"]] = relationship(
@@ -228,7 +217,6 @@ class Store(Base):
         cascade="save-update, merge",
         passive_deletes=True,
         lazy="selectin",
-        doc="Commandes e-commerce clients associées à ce point de vente.",
     )
 
     delivery_slots: Mapped[list["DeliverySlot"]] = relationship(
@@ -237,7 +225,6 @@ class Store(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
         lazy="selectin",
-        doc="Créneaux de livraison associés à ce magasin ou laboratoire.",
     )
 
     # ============================================================

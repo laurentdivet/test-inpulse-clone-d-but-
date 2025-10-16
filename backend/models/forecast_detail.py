@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 =====================================================================
-📈 Modèle : ForecastDetail (Délice’Go v10.3 Stable ✅)
+📈 Modèle : ForecastDetail (Délice’Go v10.4 Stable ✅)
 ---------------------------------------------------------------------
 Détaille les prévisions de ventes pour un produit, un point de vente
 et une date donnée.
@@ -18,6 +18,7 @@ et contient la granularité fine utilisée pour l’analyse.
 """
 
 from __future__ import annotations
+from datetime import datetime, date as date_type
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
@@ -37,12 +38,13 @@ class ForecastDetail(Base):
 
     __table_args__ = (
         sa.UniqueConstraint(
-            "sales_forecast_id", "menu_item_id", "store_id", "forecast_date",
+            "sales_forecast_id", "menu_item_id", "store_id", "date",
             name="uq_forecastdetail_unique_key",
         ),
-        sa.Index("ix_forecastdetail_forecast_date", "forecast_date"),
+        sa.Index("ix_forecastdetail_date", "date"),
         sa.Index("ix_forecastdetail_menu_item_id", "menu_item_id"),
         sa.Index("ix_forecastdetail_store_id", "store_id"),
+        sa.Index("ix_forecastdetail_sales_forecast_id", "sales_forecast_id"),
         {
             "mysql_engine": "InnoDB",
             "mysql_charset": "utf8mb4",
@@ -85,11 +87,17 @@ class ForecastDetail(Base):
         comment="Point de vente concerné (Store)",
     )
 
-    forecast_date: Mapped[sa.Date] = mapped_column(
+    date: Mapped[date_type] = mapped_column(
         sa.Date,
         nullable=False,
         index=True,
         comment="Date de la prévision (jour)",
+    )
+
+    hour: Mapped[int | None] = mapped_column(
+        sa.SmallInteger,
+        nullable=True,
+        comment="Heure (0–23) si la prévision est horaire",
     )
 
     predicted_quantity: Mapped[float] = mapped_column(
@@ -106,18 +114,37 @@ class ForecastDetail(Base):
         comment="Chiffre d’affaires prévisionnel (€)",
     )
 
+    temperature: Mapped[float | None] = mapped_column(
+        sa.Float,
+        nullable=True,
+        comment="Température moyenne du jour (°C)",
+    )
+
+    weather_condition: Mapped[str | None] = mapped_column(
+        sa.String(50, collation="utf8mb4_unicode_ci"),
+        nullable=True,
+        comment="Condition météo dominante (ex: ensoleillé, pluie...)",
+    )
+
+    confidence: Mapped[float | None] = mapped_column(
+        sa.Float,
+        nullable=True,
+        server_default=text("0"),
+        comment="Niveau de confiance (0.0 → 1.0)",
+    )
+
     # ============================================================
     # 🕓 Métadonnées
     # ============================================================
 
-    created_at: Mapped[sa.DateTime] = mapped_column(
+    created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=False),
         nullable=False,
-        server_default=func.now(),
+        server_default=func.current_timestamp(),
         comment="Date de création du détail de prévision",
     )
 
-    updated_at: Mapped[sa.DateTime] = mapped_column(
+    updated_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=False),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
@@ -174,9 +201,13 @@ class ForecastDetail(Base):
             "menu_item_name": getattr(self.menu_item, "name", None),
             "store_id": self.store_id,
             "store_name": getattr(self.store, "name", None),
-            "forecast_date": self.forecast_date.isoformat() if self.forecast_date else None,
+            "date": self.date.isoformat() if self.date else None,
+            "hour": self.hour,
             "predicted_quantity": float(self.predicted_quantity or 0.0),
             "predicted_revenue": float(self.predicted_revenue or 0.0),
+            "temperature": self.temperature,
+            "weather_condition": self.weather_condition,
+            "confidence": float(self.confidence or 0.0),
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
@@ -184,7 +215,7 @@ class ForecastDetail(Base):
     def __repr__(self) -> str:
         """Affichage lisible pour debugging."""
         return (
-            f"<ForecastDetail(id={self.id}, date={self.forecast_date}, "
+            f"<ForecastDetail(id={self.id}, date={self.date}, "
             f"menu_item_id={self.menu_item_id}, store_id={self.store_id}, "
             f"qty={self.predicted_quantity}, revenue={self.predicted_revenue})>"
         )
