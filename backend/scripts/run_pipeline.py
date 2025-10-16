@@ -2,21 +2,22 @@
 # -*- coding: utf-8 -*-
 """
 ====================================================================
-🚀 Script : run_pipeline.py (Délice’Go v10.4 Stable ✅)
+🚀 Script : run_pipeline.py (Délice’Go v10.5 Stable ✅)
 --------------------------------------------------------------------
 Exécute le pipeline complet de prévision :
  1️⃣ Préparation du dataset
  2️⃣ Entraînement du modèle
- 3️⃣ Prédiction des ventes
- 4️⃣ Insertion et rafraîchissement des dashboards
+ 3️⃣ Prédiction et insertion des ventes
+ 4️⃣ Rafraîchissement automatique des dashboards
 
 🧠 Intégration complète :
  - ORM `PipelineRun` (journalisation SQL)
  - Log détaillé (backend/logs/pipeline_runs.log)
- - Gestion des erreurs + rollback transaction
+ - Gestion d’erreurs et rollback sécurisé
 ====================================================================
 """
 
+from __future__ import annotations
 import os
 import sys
 import time
@@ -25,11 +26,12 @@ from datetime import datetime
 from dotenv import load_dotenv
 
 # ============================================================
-# 🧩 Préparation du contexte projet
+# 🧩 Contexte projet
 # ============================================================
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-BACKEND_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
-PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))            # backend/scripts
+BACKEND_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))      # backend
+PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))    # racine projet
+
 for path in (BACKEND_DIR, PROJECT_ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
@@ -38,16 +40,22 @@ for path in (BACKEND_DIR, PROJECT_ROOT):
 # ⚙️ Imports backend
 # ============================================================
 from backend.db import SessionLocal
-from backend.models import PipelineRun
+from backend.models.pipeline_run import PipelineRun
 from backend.scripts.prepare_dataset import prepare_dataset
 from backend.scripts.train_model import train_model
 from backend.scripts.predict_sales import predict_sales
-from backend.scripts.refresh_dashboard_views import refresh_views  # ✅ Nom corrigé
+from backend.scripts.refresh_dashboard_views import refresh_dashboard_views
 
 # ============================================================
-# ⚙️ Initialisation environnement et logging
+# ⚙️ Initialisation environnement + logs
 # ============================================================
-load_dotenv()
+dotenv_backend = os.path.join(BACKEND_DIR, ".env")
+dotenv_root = os.path.join(PROJECT_ROOT, ".env")
+
+if os.path.exists(dotenv_backend):
+    load_dotenv(dotenv_backend)
+elif os.path.exists(dotenv_root):
+    load_dotenv(dotenv_root)
 
 LOG_DIR = os.path.join(BACKEND_DIR, "logs")
 os.makedirs(LOG_DIR, exist_ok=True)
@@ -60,23 +68,25 @@ logging.basicConfig(
         logging.FileHandler(LOG_FILE, encoding="utf-8"),
         logging.StreamHandler(sys.stdout),
     ],
+    datefmt="%Y-%m-%d %H:%M:%S",
 )
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("run_pipeline")
 
 # ============================================================
-# 🚦 Fonction principale du pipeline
+# 🚦 Fonction principale
 # ============================================================
 def run_pipeline(run_type: str = "manual", debug: bool = False):
     """Exécute le pipeline complet de prévision Délice’Go."""
     start_time = time.time()
     session = SessionLocal()
 
-    # 🔹 Créer un enregistrement PipelineRun
+    # Création d’un enregistrement PipelineRun
     run = PipelineRun(
         run_type=run_type,
         status="RUNNING",
         triggered_by="cron" if run_type != "manual" else "manual",
         log_path=LOG_FILE,
+        start_time=datetime.now(),
     )
     session.add(run)
     session.commit()
@@ -86,62 +96,72 @@ def run_pipeline(run_type: str = "manual", debug: bool = False):
         # =====================================================
         # Étape 1️⃣ – Préparation du dataset
         # =====================================================
+        logger.info("=" * 70)
+        logger.info("📦 Étape 1/4 : Préparation du dataset...")
         dataset_path = prepare_dataset()
-        logger.info(f"✅ Dataset prêt : {dataset_path}")
+        logger.info(f"✅ Dataset généré : {dataset_path}")
 
         # =====================================================
         # Étape 2️⃣ – Entraînement du modèle
         # =====================================================
+        logger.info("=" * 70)
+        logger.info("🧠 Étape 2/4 : Entraînement du modèle XGBoost...")
         model_path = train_model(dataset_path)
-        logger.info(f"✅ Modèle entraîné : {model_path}")
+        logger.info(f"✅ Modèle entraîné et sauvegardé : {model_path}")
 
         # =====================================================
-        # Étape 3️⃣ – Prédiction des ventes
+        # Étape 3️⃣ – Génération et insertion des prévisions
         # =====================================================
+        logger.info("=" * 70)
+        logger.info("📈 Étape 3/4 : Génération et insertion des prévisions...")
         predictions_path = predict_sales(model_path)
-        logger.info(f"✅ Prédictions générées : {predictions_path}")
+        logger.info(f"✅ Prédictions générées et insérées : {predictions_path}")
 
         # =====================================================
-        # Étape 4️⃣ – Rafraîchissement des vues Dashboard
+        # Étape 4️⃣ – Rafraîchissement automatique des dashboards
         # =====================================================
+        logger.info("=" * 70)
+        logger.info("📊 Étape 4/4 : Rafraîchissement des vues Dashboard...")
         try:
-            logger.info("\n==============================================================")
-            logger.info("🚀 Rafraîchissement des vues Dashboard Inpulse-AI Clone")
-            logger.info("--------------------------------------------------------------")
-
-            success = refresh_views()
-            if success:
-                logger.info("✅ Dashboards rafraîchis avec succès.")
+            if refresh_dashboard_views():
+                logger.info("✅ Vues Dashboard régénérées avec succès.")
             else:
                 logger.warning("⚠️ Rafraîchissement partiel ou incomplet détecté.")
         except Exception as e:
-            logger.warning(f"⚠️ Erreur lors du rafraîchissement des vues : {e}")
+            logger.warning(f"⚠️ Erreur lors du rafraîchissement des dashboards : {e}")
 
         # =====================================================
-        # ✅ Fin du pipeline – Mise à jour du statut
+        # ✅ Fin du pipeline
         # =====================================================
+        duration = round(time.time() - start_time, 2)
         run.status = "SUCCESS"
-        run.message = "Pipeline exécuté avec succès."
-        run.duration_seconds = round(time.time() - start_time, 2)
+        run.message = f"Pipeline exécuté avec succès en {duration:.2f}s"
+        run.duration_seconds = duration
         run.end_time = datetime.now()
+
         session.add(run)
         session.commit()
-
+        logger.info("=" * 70)
         logger.info(f"🎉 Pipeline terminé avec succès (Run ID={run.id})")
+        logger.info(f"🕒 Durée totale : {duration:.2f} sec")
+        logger.info("=" * 70)
 
     except Exception as e:
         session.rollback()
+        duration = round(time.time() - start_time, 2)
         run.status = "FAILED"
         run.message = f"Erreur pipeline : {e}"
-        run.duration_seconds = round(time.time() - start_time, 2)
+        run.duration_seconds = duration
         run.end_time = datetime.now()
         session.add(run)
         session.commit()
-        logger.error(f"❌ Échec du pipeline : {e}", exc_info=True)
+
+        logger.error("❌ Échec du pipeline", exc_info=True)
 
     finally:
         session.close()
         logger.info("🔚 Session SQLAlchemy fermée.")
+        logger.info(f"📘 Log enregistré dans : {LOG_FILE}")
 
 # ============================================================
 # 🧠 Point d’entrée CLI
@@ -151,13 +171,18 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Exécution du pipeline Délice’Go")
     parser.add_argument(
-        "--type", type=str, default="manual",
-        help="Type de run : nightly, manual, incremental..."
+        "--type",
+        type=str,
+        default="manual",
+        choices=["manual", "nightly", "hourly"],
+        help="Type de run : manual, nightly ou hourly"
     )
     parser.add_argument(
-        "--debug", action="store_true", help="Mode debug (log détaillé)"
+        "--debug",
+        action="store_true",
+        help="Active le mode debug (verbose)",
     )
-    args = parser.parse_args()
 
-    logger.info(f"🚀 Lancement du pipeline ({args.type}, debug={args.debug}) ...")
+    args = parser.parse_args()
+    logger.info(f"🚀 Lancement du pipeline ({args.type}, debug={args.debug})")
     run_pipeline(args.type, args.debug)

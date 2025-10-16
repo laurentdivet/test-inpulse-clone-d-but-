@@ -2,18 +2,24 @@
 # -*- coding: utf-8 -*-
 """
 =====================================================================
-📈 Modèle : ForecastDetail (Délice’Go v10.4 Stable ✅)
+📈 Modèle : ForecastDetail (Délice’Go v10.8 FULL Stable ✅)
 ---------------------------------------------------------------------
 Détaille les prévisions de ventes pour un produit, un point de vente
-et une date donnée.
+et une date donnée, avec granularité jour/heure.
 
-Chaque ligne est liée à une prévision agrégée (SalesForecast)
-et contient la granularité fine utilisée pour l’analyse.
+Schéma DB attendu (MySQL) :
+- forecast_date (DATE)
+- predicted_qty (FLOAT)
+- predicted_revenue (FLOAT)
+- avg_temperature (FLOAT, NULL)
+- temperature (FLOAT, NULL)  # legacy éventuel
+- weather_condition (VARCHAR(50), NULL)
+- confidence (FLOAT, NULL)
 
-🎯 Utilisation :
- - Analyse journalière ou horaire
- - Comparaison prévision vs ventes réelles
- - Agrégations pour dashboards
+Compatibilité ascendante Python :
+- .predicted_quantity (property) ↔ .predicted_qty
+- .date (property) ↔ .forecast_date
+- as_dict() expose "forecast_date" et "date" (alias)
 =====================================================================
 """
 
@@ -38,10 +44,10 @@ class ForecastDetail(Base):
 
     __table_args__ = (
         sa.UniqueConstraint(
-            "sales_forecast_id", "menu_item_id", "store_id", "date",
+            "sales_forecast_id", "menu_item_id", "store_id", "forecast_date",
             name="uq_forecastdetail_unique_key",
         ),
-        sa.Index("ix_forecastdetail_date", "date"),
+        sa.Index("ix_forecastdetail_forecast_date", "forecast_date"),
         sa.Index("ix_forecastdetail_menu_item_id", "menu_item_id"),
         sa.Index("ix_forecastdetail_store_id", "store_id"),
         sa.Index("ix_forecastdetail_sales_forecast_id", "sales_forecast_id"),
@@ -87,7 +93,7 @@ class ForecastDetail(Base):
         comment="Point de vente concerné (Store)",
     )
 
-    date: Mapped[date_type] = mapped_column(
+    forecast_date: Mapped[date_type] = mapped_column(
         sa.Date,
         nullable=False,
         index=True,
@@ -100,24 +106,32 @@ class ForecastDetail(Base):
         comment="Heure (0–23) si la prévision est horaire",
     )
 
-    predicted_quantity: Mapped[float] = mapped_column(
+    # ⚠️ Aligné sur la DB : colonne SQL = predicted_qty
+    predicted_qty: Mapped[float] = mapped_column(
+        "predicted_qty",
         sa.Float,
         nullable=False,
-        server_default=text("0.0"),
+        server_default=text("0"),
         comment="Quantité prévisionnelle (unités)",
     )
 
     predicted_revenue: Mapped[float] = mapped_column(
         sa.Float,
         nullable=False,
-        server_default=text("0.0"),
+        server_default=text("0"),
         comment="Chiffre d’affaires prévisionnel (€)",
+    )
+
+    avg_temperature: Mapped[float | None] = mapped_column(
+        sa.Float,
+        nullable=True,
+        comment="Température moyenne du jour (°C)",
     )
 
     temperature: Mapped[float | None] = mapped_column(
         sa.Float,
         nullable=True,
-        comment="Température moyenne du jour (°C)",
+        comment="Température (legacy – utiliser avg_temperature si disponible)",
     )
 
     weather_condition: Mapped[str | None] = mapped_column(
@@ -177,6 +191,28 @@ class ForecastDetail(Base):
     )
 
     # ============================================================
+    # 🧩 Compatibilité ascendante (propriétés)
+    # ============================================================
+
+    @property
+    def predicted_quantity(self) -> float:
+        """Alias Python → compat ascendante vers predicted_qty."""
+        return float(self.predicted_qty or 0.0)
+
+    @predicted_quantity.setter
+    def predicted_quantity(self, value: float) -> None:
+        self.predicted_qty = float(value or 0.0)
+
+    @property
+    def date(self) -> date_type:
+        """Alias pour compatibilité : mappe .date sur .forecast_date"""
+        return self.forecast_date
+
+    @date.setter
+    def date(self, value: date_type) -> None:
+        self.forecast_date = value
+
+    # ============================================================
     # ⚙️ Méthodes utilitaires
     # ============================================================
 
@@ -186,14 +222,15 @@ class ForecastDetail(Base):
             if unit_price is None and getattr(self.menu_item, "selling_price", None):
                 unit_price = float(self.menu_item.selling_price or 0.0)
             self.predicted_revenue = round(
-                float(self.predicted_quantity or 0.0) * float(unit_price or 0.0), 2
+                float(self.predicted_qty or 0.0) * float(unit_price or 0.0), 2
             )
         except Exception:
             self.predicted_revenue = 0.0
         return self.predicted_revenue
 
     def as_dict(self) -> dict:
-        """Retourne une version sérialisable pour API / dashboard."""
+        """Retourne une version sérialisable pour API / dashboard (avec alias)."""
+        fd = self.forecast_date.isoformat() if self.forecast_date else None
         return {
             "id": self.id,
             "sales_forecast_id": self.sales_forecast_id,
@@ -201,10 +238,13 @@ class ForecastDetail(Base):
             "menu_item_name": getattr(self.menu_item, "name", None),
             "store_id": self.store_id,
             "store_name": getattr(self.store, "name", None),
-            "date": self.date.isoformat() if self.date else None,
+            "forecast_date": fd,
+            "date": fd,  # alias
             "hour": self.hour,
-            "predicted_quantity": float(self.predicted_quantity or 0.0),
+            "predicted_qty": float(self.predicted_qty or 0.0),
+            "predicted_quantity": float(self.predicted_qty or 0.0),  # alias
             "predicted_revenue": float(self.predicted_revenue or 0.0),
+            "avg_temperature": self.avg_temperature,
             "temperature": self.temperature,
             "weather_condition": self.weather_condition,
             "confidence": float(self.confidence or 0.0),
@@ -215,7 +255,7 @@ class ForecastDetail(Base):
     def __repr__(self) -> str:
         """Affichage lisible pour debugging."""
         return (
-            f"<ForecastDetail(id={self.id}, date={self.date}, "
+            f"<ForecastDetail(id={self.id}, forecast_date={self.forecast_date}, "
             f"menu_item_id={self.menu_item_id}, store_id={self.store_id}, "
-            f"qty={self.predicted_quantity}, revenue={self.predicted_revenue})>"
+            f"qty={self.predicted_qty}, revenue={self.predicted_revenue})>"
         )

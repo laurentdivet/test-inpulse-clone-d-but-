@@ -1,5 +1,0 @@
-price
-weekday
-is_weekend
-month
-day
