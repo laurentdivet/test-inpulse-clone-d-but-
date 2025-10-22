@@ -15,7 +15,7 @@ def test_prepare_data_creates_csv(tmp_path):
 
     try:
         # Exécuter le script principal
-        csv_path = prepare_dataset.main(output_dir=str(tmp_path))
+        csv_path = prepare_dataset.prepare_dataset()
 
         # Vérifier qu'un fichier CSV a bien été généré
         assert os.path.exists(csv_path), "❌ Aucun fichier CSV généré"

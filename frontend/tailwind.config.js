@@ -1,19 +1,20 @@
 /** @type {import('tailwindcss').Config} */
-export default {
-  // 🔍 Analyse tous les fichiers React/JSX + HTML
+module.exports = {
+  // 🔍 Analyse tous les fichiers React/Next.js
   content: [
-    "./index.html",
-    "./src/**/*.{js,jsx,ts,tsx}",
+    "./pages/**/*.{js,ts,jsx,tsx}",
+    "./components/**/*.{js,ts,jsx,tsx}",
+    "./app/**/*.{js,ts,jsx,tsx}",
   ],
 
   theme: {
     extend: {
       /* =========================================================
-         🎨 Palette officielle DeliceGo
+         🎨 Palette officielle Délice’Go
          ---------------------------------------------------------
          Bleu (primary) : modernité & confiance
          Orange (secondary) : gourmandise & énergie
-         Gris (neutre) : équilibre & élégance
+         Gris (neutral) : équilibre & élégance
       ========================================================= */
       colors: {
         primary: {
@@ -55,7 +56,7 @@ export default {
       },
 
       /* =========================================================
-         🔠 Typographie
+         🔠 Typographie officielle
       ========================================================= */
       fontFamily: {
         sans: [
@@ -87,7 +88,7 @@ export default {
       },
 
       /* =========================================================
-         🧩 Autres extensions utiles
+         🧩 Effets visuels & arrondis
       ========================================================= */
       borderRadius: {
         xl: "1rem",
@@ -95,10 +96,11 @@ export default {
       },
       boxShadow: {
         soft: "0 2px 8px rgba(0,0,0,0.05)",
+        card: "0 4px 12px rgba(0,0,0,0.08)",
       },
     },
   },
 
-  // 🔌 Plugins (tu pourras en ajouter ici : forms, typography, etc.)
+  // 🔌 Plugins utiles (tu pourras en ajouter ici : forms, typography, etc.)
   plugins: [],
 };

@@ -1,99 +1,55 @@
+// ============================================================
+// 🚀 Délice’Go Frontend – Point d’entrée principal (Stable v1.1)
+// ------------------------------------------------------------
+// Initialise React, active React Router pour la navigation,
+// charge TailwindCSS globalement et monte <App /> et <OrdersPage>.
+// ============================================================
+
 import React from "react";
-import { createRoot } from "react-dom/client";
-import {
-  BrowserRouter,
-  Routes,
-  Route,
-  NavLink,
-  Navigate,
-} from "react-router-dom";
-import "./index.css";
+import ReactDOM from "react-dom/client";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
+import App from "./App"; // 🍣 Page principale (menu du jour)
+import OrdersPage from "./pages/Orders"; // 🧾 Page commandes client
+import "./index.css"; // ✅ charge Tailwind + styles globaux
 
-// Pages principales
-import Catalog from "./pages/Catalog.jsx";
-import Cart from "./pages/Cart.jsx";
-import Checkout from "./pages/Checkout.jsx";
-import Orders from "./pages/Orders.jsx";
-import Dashboard from "./pages/Dashboard.jsx";
+// ============================================================
+// 🔧 Vérification de la racine HTML
+// ============================================================
+const rootElement = document.getElementById("root");
 
-/* =========================================================
-   🌐 Application DeliceGo
-   ---------------------------------------------------------
-   - Routage principal (client + gestion)
-   - Barre de navigation réactive
-   - Fallback 404 propre
-   ========================================================= */
-function App() {
-  const navLinkClasses = ({ isActive }) =>
-    `px-3 py-1 rounded transition ${
-      isActive
-        ? "bg-blue-600 text-white shadow-sm"
-        : "text-gray-700 hover:text-blue-600"
-    }`;
-
-  return (
-    <BrowserRouter>
-      {/* Barre de navigation */}
-      <header className="bg-white shadow-sm">
-        <nav className="flex flex-wrap items-center justify-between max-w-6xl mx-auto px-4 py-3 gap-3">
-          <h1 className="text-xl font-bold text-blue-700">DeliceGo</h1>
-          <div className="flex flex-wrap gap-2">
-            <NavLink to="/" className={navLinkClasses} end>
-              Catalogue
-            </NavLink>
-            <NavLink to="/cart" className={navLinkClasses}>
-              Panier
-            </NavLink>
-            <NavLink to="/orders" className={navLinkClasses}>
-              Mes commandes
-            </NavLink>
-            <NavLink to="/dashboard" className={navLinkClasses}>
-              Gestion
-            </NavLink>
-          </div>
-        </nav>
-      </header>
-
-      {/* Contenu principal */}
-      <main className="min-h-[calc(100vh-4rem)] bg-gray-50">
+if (!rootElement) {
+  console.error("❌ Élément #root introuvable dans index.html !");
+} else {
+  ReactDOM.createRoot(rootElement).render(
+    <React.StrictMode>
+      <BrowserRouter>
         <Routes>
-          <Route path="/" element={<Catalog />} />
-          <Route path="/cart" element={<Cart />} />
-          <Route path="/checkout" element={<Checkout />} />
-          <Route path="/orders" element={<Orders />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/home" element={<Navigate to="/" replace />} />
-          {/* Page 404 */}
+          {/* === Pages principales === */}
+          <Route path="/" element={<App />} />
+          <Route path="/orders" element={<OrdersPage />} />
+
+          {/* === Fallback (404) === */}
           <Route
             path="*"
             element={
-              <div className="flex flex-col items-center justify-center h-[70vh] text-center">
-                <h2 className="text-3xl font-semibold text-gray-700 mb-2">
-                  Page introuvable
-                </h2>
-                <p className="text-gray-500 mb-4">
-                  La page que vous recherchez n’existe pas.
+              <div className="min-h-screen flex flex-col items-center justify-center text-center text-gray-600 p-8">
+                <h1 className="text-5xl font-extrabold text-green-600 mb-4">
+                  404
+                </h1>
+                <p className="text-lg mb-6">
+                  Oups ! Cette page n’existe pas encore.
                 </p>
-                <NavLink
-                  to="/"
-                  className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700"
+                <a
+                  href="/"
+                  className="text-green-600 hover:text-green-800 font-medium"
                 >
-                  Retour à l’accueil
-                </NavLink>
+                  ⬅️ Retour au menu
+                </a>
               </div>
             }
           />
         </Routes>
-      </main>
-
-      {/* Pied de page simple */}
-      <footer className="bg-white border-t text-center py-3 text-sm text-gray-500">
-        © {new Date().getFullYear()} DeliceGo · Tous droits réservés
-      </footer>
-    </BrowserRouter>
+      </BrowserRouter>
+    </React.StrictMode>
   );
 }
-
-// Point d’entrée React
-const root = document.getElementById("root");
-createRoot(root).render(<App />);

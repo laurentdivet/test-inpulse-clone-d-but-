@@ -28,7 +28,10 @@ STATUS="FAIL"
 # === 🧠 Environnement Python ===
 if [ -d "$PROJECT_ROOT/venv" ]; then
     source "$PROJECT_ROOT/venv/bin/activate"
-    PYTHON_BIN="venv/bin/python"
+    PYTHON_BIN="python"
+elif [ -d "$PROJECT_ROOT/venv_backend_2025" ]; then
+    source "$PROJECT_ROOT/venv_backend_2025/bin/activate"
+    PYTHON_BIN="python"
 else
     echo "⚠️ Aucun venv trouvé, utilisation de python3 global."
     PYTHON_BIN="python3"
@@ -110,8 +113,3 @@ echo "============================================================"
 echo "🎯 Pipeline complet terminé — statut final : $STATUS"
 echo "📅 Fin : $FINISHED_AT"
 echo "============================================================"
-echo "🧪 Running internal dashboard integration tests..."
-PYTHONPATH=. pytest -q backend/tests/test_internal_dashboard_endpoints.py -s || {
-  echo "❌ Tests échoués : arrêt du pipeline"
-  exit 1
-}

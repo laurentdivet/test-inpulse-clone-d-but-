@@ -1,93 +1,138 @@
 /* =========================================================
-   🌐 DeliceGo Frontend API Helper
+   🌐 Délice’Go Frontend API Helper (v2.1 Stable ✅)
    ---------------------------------------------------------
-   Centralise les appels à l’API FastAPI du backend DeliceGo.
-   Gère :
-   - catalogue des produits (menus)
-   - panier : réservation / libération
-   - commande : validation (checkout)
-   - historique des commandes client
+   Centralise tous les appels REST vers le backend FastAPI :
+   - Catalogue produits / menu-items
+   - Panier (réservation / libération)
+   - Commandes (checkout)
+   - Historique client
+   - CRUD admin pour les plats
    ========================================================= */
 
-const API_BASE = import.meta.env.VITE_API_URL || "/api";
+const API_BASE =
+  import.meta.env.VITE_API_URL?.replace(/\/+$/, "") || "http://127.0.0.1:8000";
+
+/* =========================================================
+   ⚙️ Fonctions utilitaires génériques
+   ========================================================= */
 
 /**
- * Requête générique GET
+ * Exécute une requête GET JSON standardisée.
  */
-async function getJSON(url) {
+async function getJSON(endpoint) {
+  const url = `${API_BASE}${endpoint}`;
   try {
     const res = await fetch(url);
-    if (!res.ok) throw new Error(`Erreur ${res.status}`);
+    if (!res.ok) throw new Error(`Erreur ${res.status} (${res.statusText})`);
     return await res.json();
   } catch (err) {
-    console.error("Erreur GET", url, err);
+    console.error(`❌ [GET] ${url}\n→ ${err.message}`);
     return null;
   }
 }
 
 /**
- * Requête générique POST
+ * Exécute une requête POST / PUT / DELETE JSON standardisée.
  */
-async function postJSON(url, body) {
+async function sendJSON(endpoint, method = "POST", body = {}) {
+  const url = `${API_BASE}${endpoint}`;
   try {
     const res = await fetch(url, {
-      method: "POST",
+      method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: Object.keys(body).length ? JSON.stringify(body) : undefined,
     });
+
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(text || `Erreur ${res.status}`);
+      throw new Error(text || `Erreur ${res.status} (${res.statusText})`);
     }
-    return await res.json();
+
+    // certaines routes 204 (DELETE) n'ont pas de JSON
+    return (await res.text()) ? await res.json() : {};
   } catch (err) {
-    console.error("Erreur POST", url, err);
+    console.error(`❌ [${method}] ${url}\n→ ${err.message}`);
     return { error: err.message };
   }
 }
 
 /* =========================================================
-   🛒 API DELICEGO
+   🛒 API – Délice’Go Public / Client
    ========================================================= */
 
 /**
- * 🔹 Catalogue des produits disponibles pour un store
+ * 🔹 Récupère la liste des plats disponibles (MenuItem)
  */
-export async function fetchCatalog(storeId = 1) {
-  const data = await getJSON(`${API_BASE}/v1/dashboard/products?store_id=${storeId}`);
+export async function fetchCatalog(query = "") {
+  const q = query ? `?q=${encodeURIComponent(query)}` : "";
+  const data = await getJSON(`/api/menu-items${q}`); // ✅ corrigé (pas de double /)
   return Array.isArray(data) ? data : [];
 }
 
 /**
- * 🔸 Réserve un article dans le panier (côté serveur)
+ * 🔸 Réserve un article dans le panier (simulé localement)
  */
-export async function reserve(item_id, qty) {
-  return postJSON(`${API_BASE}/v1/cart/reserve`, { item_id, qty });
+export async function reserve(itemId, qty = 1) {
+  console.log(`🛍️ Réservation locale de ${qty} unité(s) pour l’article #${itemId}`);
+  return { ok: true, itemId, qty };
 }
 
 /**
  * 🔸 Libère un article réservé
  */
-export async function release(item_id, qty) {
-  return postJSON(`${API_BASE}/v1/cart/release`, { item_id, qty });
+export async function release(itemId, qty = 1) {
+  console.log(`🔄 Libération locale de ${qty} unité(s) pour l’article #${itemId}`);
+  return { ok: true, itemId, qty };
 }
 
 /**
  * ✅ Valide une commande (checkout)
  */
-export async function checkout(store_id, items, customer_id = null, user_id = null) {
-  return postJSON(`${API_BASE}/v1/orders/checkout`, {
-    store_id,
+export async function checkout(storeId, items, customerId = null, userId = null) {
+  return sendJSON("/api/orders/checkout", "POST", {
+    store_id: storeId,
     items,
-    customer_id,
-    user_id,
+    customer_id: customerId,
+    user_id: userId,
   });
 }
 
 /**
  * 📜 Récupère les commandes d’un client
  */
-export async function getOrders(customer_id = 1) {
-  const data = await getJSON(`${API_BASE}/v1/customers/${customer_id}/orders`);
+export async function getOrders(customerId = 1) {
+  const data = await getJSON(`/api/customers/${customerId}/orders`);
   return Array.isArray(data) ? data : [];
+}
+
+/* =========================================================
+   🧰 Fonctions Admin (CRUD MenuItem)
+   ========================================================= */
+
+/**
+ * 🟢 Crée un nouveau plat
+ */
+export async function createMenuItem(payload) {
+  return sendJSON("/api/menu-items/", "POST", payload);
+}
+
+/**
+ * 🟡 Met à jour un plat existant
+ */
+export async function updateMenuItem(id, payload) {
+  return sendJSON(`/api/menu-items/${id}`, "PUT", payload);
+}
+
+/**
+ * 🔴 Supprime un plat
+ */
+export async function deleteMenuItem(id) {
+  return sendJSON(`/api/menu-items/${id}`, "DELETE");
+}
+
+/* =========================================================
+   🔍 Debug helper
+   ========================================================= */
+export function logAPI() {
+  console.log("🌍 API_BASE =", API_BASE);
 }

@@ -56,7 +56,9 @@ def test_dashboard_products_top5():
     assert isinstance(data["products"], list)
     if data["count"] > 0:
         first = data["products"][0]
-        assert "product_name" in first or "total_sales" in first
+        # Adapter aux noms réels des champs : menu_item_name et total_predicted_revenue
+        assert "menu_item_name" in first or "product_name" in first
+        assert "total_predicted_revenue" in first or "total_sales" in first
 
 
 # ============================================================
@@ -93,8 +95,8 @@ def test_dashboard_trend():
     assert isinstance(data["trend"], list)
     if data["count"] > 0:
         first = data["trend"][0]
-        assert "trend_date" in first
-        assert "real_revenue" in first
+        assert "forecast_date" in first
+        assert "store_name" in first
         assert "predicted_revenue" in first
 
 

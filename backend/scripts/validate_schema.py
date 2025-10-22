@@ -97,10 +97,20 @@ def _is_bool_equiv(a: str, b: str) -> bool:
     a, b = _normalize(a), _normalize(b)
     return (_is_tinyint_one(a) or "boolean" in a) and (_is_tinyint_one(b) or "boolean" in b)
 
+def _is_enum_equiv(a: str, b: str) -> bool:
+    """Vérifie si les types sont des ENUM équivalents."""
+    a, b = _normalize(a), _normalize(b)
+    # SQLAlchemy peut représenter un ENUM comme VARCHAR dans l'introspection
+    # Donc on accepte VARCHAR vs ENUM comme équivalents si c'est cohérent
+    enum_keywords = ["enum(", "varchar("]
+    return (any(kw in a for kw in enum_keywords) and any(kw in b for kw in enum_keywords))
+
 def types_equivalent(orm: str, db: str) -> bool:
     """Détermine si deux types sont logiquement équivalents (tolérance MySQL)."""
     o, d = _normalize(orm), _normalize(db)
     if _is_bool_equiv(o, d):
+        return True
+    if _is_enum_equiv(o, d):
         return True
     if _type_numeric_re.match(o) and _type_numeric_re.match(d):
         return True

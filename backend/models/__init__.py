@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-📦 backend/models/__init__.py  (Délice’Go v10.3 Stable ✅)
+📦 backend/models/__init__.py  (Délice’Go v11.0 Stable ✅)
 ------------------------------------------------------------
 Centralisation et enregistrement des modèles SQLAlchemy
 pour le backend Délice’Go (ex Inpulse-AI Clone).
@@ -13,12 +13,21 @@ pour le backend Délice’Go (ex Inpulse-AI Clone).
  - Servir de point d’entrée fiable pour :
     • Alembic (migrations)
     • validate_schema.py
-    • scripts de pipeline, dashboards et API
+    • scripts du pipeline, dashboards et API REST
+------------------------------------------------------------
+Nouveautés v11.0 :
+ - Ajout des vues analytiques :
+     • ForecastVsActualView
+     • ForecastVsActualSummary
 ============================================================
 """
 
-from backend.db import Base
+from __future__ import annotations
+import logging
 from sqlalchemy.orm import configure_mappers
+from backend.db import Base
+
+logger = logging.getLogger(__name__)
 
 # ============================================================
 # ⚙️ IMPORTS STRUCTURÉS ET ORDONNÉS
@@ -42,7 +51,7 @@ try:
     from backend.models.sales_forecast import SalesForecast
     from backend.models.forecast_detail import ForecastDetail
 except ImportError as e:
-    print(f"⚠️ [models.__init__] Import partiel des modèles de prévision ignoré : {e}")
+    logger.warning(f"⚠️ Import partiel des modèles de prévision ignoré : {e}")
     SalesForecast = None
     ForecastDetail = None
 
@@ -75,12 +84,20 @@ from backend.models.customer_order import CustomerOrder
 from backend.models.customer_order_item import CustomerOrderItem
 from backend.models.delivery_slot import DeliverySlot
 
+# --- Vues analytiques (lecture seule, SQL Views) ---
+from backend.models.forecast_vs_actual_view import ForecastVsActualView
+from backend.models.forecast_vs_actual_summary import ForecastVsActualSummary
+
 
 # ============================================================
 # 🔧 FINALISATION DES MAPPINGS ORM
 # ============================================================
-# Important pour stabiliser toutes les relations inter-modèles avant utilisation
-configure_mappers()
+# Important : doit être exécuté après TOUS les imports ORM
+try:
+    configure_mappers()
+    logger.info("✅ Mappings ORM finalisés avec succès.")
+except Exception as e:
+    logger.warning(f"⚠️ Erreur lors de la configuration des mappers : {e}")
 
 
 # ============================================================
@@ -137,4 +154,8 @@ __all__ = [
     "CustomerOrder",
     "CustomerOrderItem",
     "DeliverySlot",
+
+    # Vues analytiques (lecture seule)
+    "ForecastVsActualView",
+    "ForecastVsActualSummary",
 ]

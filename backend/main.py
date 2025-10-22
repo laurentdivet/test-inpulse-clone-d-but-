@@ -2,180 +2,203 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🚀 Délice’Go – Main Application (v10.1 Stable)
+🚀 Délice’Go – Main Application (v11.0 FULL STABLE ✅)
 ------------------------------------------------------------
 Fusion FastAPI + Dash :
  • API REST (prévisions, pipeline, monitoring, espace client)
- • Dashboards Plotly Dash
+ • Dashboards Plotly Dash (sales, pipeline, monitoring, clients)
  • Séparation claire Internal / Public
  • Initialisation unique (évite effet stroboscopique)
 ============================================================
 """
 
+from __future__ import annotations
 import os
+import sys
 import logging
+from typing import Iterable
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.wsgi import WSGIMiddleware
 from dotenv import load_dotenv
-from dash import Dash
 
 # ============================================================
-# ⚙️ Environnement & Logging
+# 📁 Contexte projet & environnement
 # ============================================================
-dotenv_path = os.path.join(os.getcwd(), ".env")
-if os.path.exists(dotenv_path):
-    load_dotenv(dotenv_path)
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))  # backend/
+PROJECT_ROOT = os.path.abspath(os.path.join(CURRENT_DIR, ".."))  # racine du projet
 
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+if CURRENT_DIR not in sys.path:
+    sys.path.insert(0, CURRENT_DIR)
+
+dotenv_backend = os.path.join(CURRENT_DIR, ".env")
+dotenv_root = os.path.join(PROJECT_ROOT, ".env")
+
+if os.path.exists(dotenv_backend):
+    load_dotenv(dotenv_backend)
+    dotenv_loaded_from = dotenv_backend
+elif os.path.exists(dotenv_root):
+    load_dotenv(dotenv_root)
+    dotenv_loaded_from = dotenv_root
+else:
+    dotenv_loaded_from = None
+
+# ============================================================
+# 🧾 Logging global
+# ============================================================
 logging.basicConfig(
-    level=logging.INFO,
+    level=os.getenv("LOG_LEVEL", "INFO"),
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 logger = logging.getLogger("backend.main")
 logger.info(
-    f"🔎 Variables d’environnement chargées depuis : "
-    f"{dotenv_path if os.path.exists(dotenv_path) else '(aucun .env trouvé)'}"
+    "🔎 Variables d’environnement %s",
+    f"chargées depuis : {dotenv_loaded_from}" if dotenv_loaded_from else "aucun .env trouvé",
 )
 
 # ============================================================
-# 🗄️ Connexion Base de Données
-# ============================================================
-from backend.db import init_db
-
-try:
-    init_db()
-    logger.info("✅ Connexion à la base réussie.")
-except Exception as e:
-    logger.exception(f"💥 Échec de connexion à la base : {e}")
-
-# ============================================================
-# 🚀 Application FastAPI
+# 🚀 Initialisation de FastAPI
 # ============================================================
 app = FastAPI(
     title="Délice’Go Backend",
-    version="10.1-delicego-stable",
+    version="11.0.0-full-stable",
     description="Backend unifié (Internal + Public + Dashboards intégrés)",
 )
 
-# --- CORS ---
+# ============================================================
+# 🌍 Configuration CORS
+# ============================================================
+allow_origins_env = os.getenv("CORS_ALLOW_ORIGINS", "*")
+allow_origins = (
+    ["*"]
+    if allow_origins_env.strip() == "*"
+    else [o.strip() for o in allow_origins_env.split(",") if o.strip()]
+)
+if not allow_origins:
+    allow_origins = ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allow_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 # ============================================================
-# 🧩 ROUTES API
+# 🗄️ Base de données
 # ============================================================
-# Chaque routeur gère déjà son propre prefix :
-#   - Internal :  /api/internal/xxx
-#   - Public   :  /api/public/xxx
+try:
+    from backend.db import check_connection, init_db
+
+    check_connection()
+    init_db()
+    logger.info("✅ Connexion à la base réussie.")
+except Exception as e:
+    logger.exception("💥 Échec de connexion à la base : %s", e)
+
 # ============================================================
+# 🧩 Imports des routers API (ordre logique)
+# ============================================================
+from backend.api.routers import (
+    analytics,         # ✅ vues forecast_vs_actual
+    forecasts,
+    forecasts_stats,
+    dashboard,
+    pipeline,
+    pipeline_stats,
+    monitoring,
+    menu_items,        # ✅ API frontend Menu
+    mock_orders,       # ✅ commandes clients factices
+)
 
-# --- Internal Routers (back-office / pipeline / monitoring) ---
-INTERNAL_ROUTERS = [
-    "dashboard",
-    "forecasts",
-    "forecasts_stats",
-    "pipeline",
-    "pipeline_stats",
-    "monitoring",
-    "inventory",
-    "production",
-]
+# ============================================================
+# 🧩 Montage des routes REST
+# ============================================================
+app.include_router(analytics.router, prefix="/api/analytics", tags=["analytics"])
+app.include_router(forecasts.router, prefix="/api/forecasts", tags=["forecasts"])
+app.include_router(forecasts_stats.router, prefix="/api/forecasts/stats", tags=["forecast_stats"])
 
-for module_name in INTERNAL_ROUTERS:
-    try:
-        mod = __import__(f"backend.api.internal.routers.{module_name}", fromlist=["router"])
-        app.include_router(mod.router)
-        logger.info(f"✅ Module INTERNAL '{module_name}' monté avec succès.")
-    except Exception as e:
-        logger.info(f"ℹ️ Module INTERNAL '{module_name}' absent ou ignoré : {e}")
+# Dashboard (double montage : public + internal pour compat tests)
+app.include_router(dashboard.router, prefix="/api/dashboard", tags=["dashboard"])
+app.include_router(dashboard.router, prefix="/api/internal/dashboard", tags=["dashboard_internal"])
 
-# --- Public Routers (Espace client / commandes en ligne) ---
-PUBLIC_ROUTERS = [
-    "menu",
-    "customers",
-    "delivery_slots",
-    "orders_client",
-]
-
-for module_name in PUBLIC_ROUTERS:
-    try:
-        mod = __import__(f"backend.api.public.{module_name}", fromlist=["router"])
-        app.include_router(mod.router)
-        logger.info(f"✅ Module PUBLIC '{module_name}' chargé avec succès.")
-    except Exception as e:
-        logger.info(f"ℹ️ Module PUBLIC '{module_name}' absent ou ignoré : {e}")
+app.include_router(pipeline.router, prefix="/api/pipeline", tags=["pipeline"])
+app.include_router(pipeline_stats.router, prefix="/api/pipeline/stats", tags=["pipeline_stats"])
+app.include_router(monitoring.router, prefix="/api/monitoring", tags=["monitoring"])
+app.include_router(menu_items.router)   # → /api/menu-items
+app.include_router(mock_orders.router)  # → /api/customers/{id}/orders (mock)
+logger.info("✅ Tous les routeurs REST montés avec succès.")
 
 # ============================================================
 # 📊 Dashboards – Initialisation unique
 # ============================================================
 if not getattr(app.state, "dash_mounted", False):
     try:
-        from backend.dashboards import (
-            dashboard_overview,
-            sales_dashboard,
-            pipeline_dashboard,
-            monitoring_dashboard,
-        )
+        from dash import Dash
 
-        def mount_dash(app: FastAPI, path: str, dash_app: Dash):
-            """Monte proprement un dashboard Dash sous FastAPI."""
+        def mount_dash(path: str, layout_register_callable) -> None:
+            """Monte une app Dash à un chemin spécifique."""
+            dash_app = Dash(
+                __name__,
+                requests_pathname_prefix=f"{path}/",
+                suppress_callback_exceptions=True,
+            )
+            layout_register_callable(dash_app)
             app.mount(path, WSGIMiddleware(dash_app.server))
-            logger.info(f"📈 Dashboard monté sur {path}")
+            logger.info("📈 Dashboard monté sur %s", path)
 
-        # --- Dashboard Overview ---
-        dash_overview = Dash(
-            __name__,
-            requests_pathname_prefix="/dashboard/overview/",
-            suppress_callback_exceptions=True,
-        )
-        dashboard_overview.register_layout(dash_overview)
-        mount_dash(app, "/dashboard/overview", dash_overview)
+        def _try_import_layout(candidates: Iterable[str]):
+            """Cherche une fonction `register_layout` dans plusieurs modules possibles."""
+            for mod_path in candidates:
+                try:
+                    mod = __import__(mod_path, fromlist=["register_layout"])
+                    return getattr(mod, "register_layout")
+                except Exception:
+                    continue
+            return None
 
-        # --- Dashboard Sales ---
-        dash_sales = Dash(
-            __name__,
-            requests_pathname_prefix="/dashboard/sales/",
-            suppress_callback_exceptions=True,
-        )
-        sales_dashboard.register_layout(dash_sales)
-        mount_dash(app, "/dashboard/sales", dash_sales)
+        dashboards_specs = {
+            "/dashboard/overview": ["backend.dashboards.dashboard_overview"],
+            "/dashboard/sales": ["backend.dashboards.sales_dashboard"],
+            "/dashboard/pipeline": ["backend.dashboards.pipeline_dashboard"],
+            "/dashboard/monitoring": ["backend.dashboards.monitoring_dashboard"],
+            "/dashboard/customer-orders": ["backend.dashboards.customer_orders_dashboard"],
+            "/dashboard/mock-orders": ["backend.dashboards.mock_orders_dashboard"],
+            "/dashboard/forecast-vs-actual": ["backend.dashboards.dashboard_forecast_vs_actual"],
+        }
 
-        # --- Dashboard Pipeline ---
-        dash_pipeline = Dash(
-            __name__,
-            requests_pathname_prefix="/dashboard/pipeline/",
-            suppress_callback_exceptions=True,
-        )
-        pipeline_dashboard.register_layout(dash_pipeline)
-        mount_dash(app, "/dashboard/pipeline", dash_pipeline)
-
-        # --- Dashboard Monitoring ---
-        dash_monitor = Dash(
-            __name__,
-            requests_pathname_prefix="/dashboard/monitoring/",
-            suppress_callback_exceptions=True,
-        )
-        monitoring_dashboard.register_layout(dash_monitor)
-        mount_dash(app, "/dashboard/monitoring", dash_monitor)
+        mounted_any = False
+        for path, candidates in dashboards_specs.items():
+            register_layout = _try_import_layout(candidates)
+            if register_layout:
+                try:
+                    mount_dash(path, register_layout)
+                    mounted_any = True
+                except Exception as e:
+                    logger.warning("⚠️ Échec montage dashboard %s : %s", path, e)
+            else:
+                logger.info("ℹ️ Dashboard %s non disponible.", path)
 
         app.state.dash_mounted = True
-        logger.info("✅ Initialisation unique des dashboards Dash terminée.")
+        if mounted_any:
+            logger.info("✅ Dashboards montés avec succès.")
+        else:
+            logger.info("ℹ️ Aucun dashboard monté (modules absents).")
+
     except Exception as e:
-        logger.warning(f"⚠️ Dashboards non montés (module manquant ou erreur d'init) : {e}")
+        logger.warning("⚠️ Dashboards non montés : %s", e)
 
 # ============================================================
-# 🧩 Import global des modèles ORM
+# 🧠 Import global des modèles ORM
 # ============================================================
 try:
     from backend.models import *  # noqa: F401,F403
-    logger.info("🧠 Tous les modèles ORM chargés avec succès.")
+    logger.info("🧠 Modèles ORM importés avec succès.")
 except Exception as e:
-    logger.warning(f"⚠️ Impossible de charger les modèles ORM : {e}")
+    logger.warning("⚠️ Impossible de charger les modèles ORM : %s", e)
 
 # ============================================================
 # 🏁 Endpoints utilitaires
@@ -183,7 +206,8 @@ except Exception as e:
 @app.get("/health")
 def health():
     """Vérifie la disponibilité du backend."""
-    return {"status": "ok", "service": "Délice’Go API", "version": "10.1"}
+    return {"status": "ok", "service": "Délice’Go API", "version": "11.0.0"}
+
 
 @app.get("/")
 def root():
@@ -191,10 +215,19 @@ def root():
     return {
         "status": "ok",
         "message": "Délice’Go backend running 🚀",
-        "version": "10.1-delicego-stable",
+        "version": "11.0.0-full-stable",
         "routes": {
-            "internal": "/api/internal/*",
-            "public": "/api/public/*",
+            "internal": "/api/*",
+            "frontend": "/api/menu-items",
+            "customers": "/api/customers/{id}/orders (mock)",
             "dashboards": "/dashboard/*",
         },
     }
+
+# ============================================================
+# 🔥 Mode exécution directe
+# ============================================================
+if __name__ == "__main__":
+    import uvicorn
+    logger.info("🚀 Lancement serveur FastAPI (localhost:8000)")
+    uvicorn.run("backend.main:app", host="127.0.0.1", port=8000, reload=True)

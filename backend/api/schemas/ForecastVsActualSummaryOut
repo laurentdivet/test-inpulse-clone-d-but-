@@ -1,0 +1,49 @@
+from pydantic import BaseModel, Field
+from datetime import date, datetime
+
+class ForecastVsActualOut(BaseModel):
+    """
+    ============================================================
+    🧮 Schéma : ForecastVsActualOut (v11.0 Stable ✅)
+    ------------------------------------------------------------
+    Représente une ligne détaillée de la vue SQL 
+    `forecast_vs_actual_view`, qui compare les prévisions XGBoost
+    aux ventes réelles pour chaque combinaison :
+      (jour, magasin, produit, version du modèle)
+    ------------------------------------------------------------
+    Champs :
+      • day              → Date cible (jour)
+      • store_id         → Identifiant du magasin
+      • menu_item_id     → Identifiant du produit
+      • model_version    → Version du modèle XGBoost
+      • forecast_qty     → Quantité prévue
+      • actual_qty       → Quantité réellement vendue
+      • abs_error        → Erreur absolue (|prévu - réel|)
+      • ape_percent      → Erreur absolue en % (APE)
+      • last_update      → Dernière mise à jour du modèle
+    ============================================================
+    """
+
+    day: date = Field(..., description="Date cible de la prévision")
+    store_id: int = Field(..., description="Identifiant du magasin concerné")
+    menu_item_id: int = Field(..., description="Identifiant du produit (menu item)")
+    model_version: str = Field(..., description="Version du modèle XGBoost utilisée")
+
+    forecast_qty: float | None = Field(
+        None, description="Quantité prévue par le modèle (unités)"
+    )
+    actual_qty: float | None = Field(
+        None, description="Quantité réellement vendue (unités)"
+    )
+    abs_error: float | None = Field(
+        None, description="Erreur absolue : |Prévu - Réel|"
+    )
+    ape_percent: float | None = Field(
+        None, description="Erreur absolue en pourcentage (APE)"
+    )
+    last_update: datetime | None = Field(
+        None, description="Dernière mise à jour de la prévision"
+    )
+
+    class Config:
+        from_attributes = True  # Active la compatibilité ORM avec SQLAlchemy

@@ -46,7 +46,7 @@ def setup_database():
             pass
 
         # 🔹 Drop complet de toutes les tables (avec contraintes)
-        Base.metadata.drop_all(engine, checkfirst=False)
+        Base.metadata.drop_all(engine, checkfirst=True)
 
         # 🔹 Supprimer manuellement les index orphelins qui bloquent
         try:
@@ -55,9 +55,9 @@ def setup_database():
             pass
 
     # 🔹 Recréation complète
-    Base.metadata.create_all(engine, checkfirst=False)
+    Base.metadata.create_all(engine, checkfirst=True)
     yield
-    Base.metadata.drop_all(engine, checkfirst=False)
+    Base.metadata.drop_all(engine, checkfirst=True)
 
 
 @pytest.fixture

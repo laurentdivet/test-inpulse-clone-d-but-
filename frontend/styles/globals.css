@@ -1,0 +1,22 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* =========================================================
+   🎨 Styles globaux Délice’Go
+   ---------------------------------------------------------
+   Palette : verte (fraîcheur), jaune (énergie), rouge (passion)
+   Police : Inter / sans-serif
+========================================================= */
+
+body {
+  @apply bg-delice-gray text-gray-800 font-sans;
+}
+
+h1, h2, h3 {
+  @apply text-delice-green font-bold;
+}
+
+a {
+  @apply text-delice-blue hover:underline;
+}

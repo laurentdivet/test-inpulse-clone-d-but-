@@ -2,13 +2,17 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-👤 Modèle : Customer (Délice’Go v10.3 Stable ✅)
+👤 Modèle : Customer (Délice’Go v11.0 Stable ✅)
 ------------------------------------------------------------
 Représente un client (particulier ou professionnel).
-Permet d’historiser ses commandes et d’en extraire des statistiques :
- - chiffre d’affaires cumulé
- - date de dernière commande
- - statut actif/inactif
+Permet d’historiser ses commandes internes (magasin/labo)
+et externes (e-commerce), pour analyse et CRM.
+
+Fonctionnalités :
+ - Historique des commandes
+ - Total cumulé des dépenses
+ - Date de dernière commande
+ - Statut actif/inactif
 ============================================================
 """
 
@@ -47,6 +51,7 @@ class Customer(Base):
     # ============================================================
     # 🧱 Colonnes principales
     # ============================================================
+
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
@@ -69,14 +74,14 @@ class Customer(Base):
     name: Mapped[str | None] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Nom complet (facultatif, utile pour la recherche plein-texte)",
+        comment="Nom complet (facultatif, utile pour la recherche plein texte)",
     )
 
     email: Mapped[str | None] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
-        nullable=True,  # autorisé à NULL si commande sans email
+        nullable=True,  # autorisé si commande sans email
         unique=True,
-        comment="Adresse e-mail unique du client (peut être NULL si non communiquée)",
+        comment="Adresse e-mail unique du client (NULL si non communiquée)",
     )
 
     phone: Mapped[str | None] = mapped_column(
@@ -129,23 +134,24 @@ class Customer(Base):
         back_populates="customer",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Commandes internes passées par ce client.",
+        doc="Commandes internes (magasin/labo) liées à ce client.",
     )
 
-    # --- Commandes e-commerce (API publique) ---
+    # --- Commandes e-commerce (frontend public) ---
     customer_orders: Mapped[list["CustomerOrder"]] = relationship(
         "CustomerOrder",
         back_populates="customer",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Commandes e-commerce (API publique) passées par ce client.",
+        doc="Commandes e-commerce passées par ce client (via API publique).",
     )
 
     # ============================================================
     # ⚙️ Méthodes utilitaires
     # ============================================================
+
     def total_spent(self) -> float:
-        """Retourne le total dépensé par le client sur toutes ses commandes."""
+        """Retourne le total dépensé (ventes internes + e-commerce)."""
         try:
             total_internal = sum(float(o.total_amount or 0.0) for o in (self.orders or []))
             total_external = sum(float(o.total_amount or 0.0) for o in (self.customer_orders or []))
@@ -154,7 +160,7 @@ class Customer(Base):
             return 0.0
 
     def last_order_date(self) -> datetime | None:
-        """Retourne la date de la dernière commande passée (toutes sources confondues)."""
+        """Retourne la date de la dernière commande (toutes sources confondues)."""
         try:
             dates: list[datetime] = []
             if self.orders:
@@ -166,7 +172,7 @@ class Customer(Base):
             return None
 
     def ensure_full_name(self) -> None:
-        """Met à jour automatiquement `name` = 'Prénom Nom' si manquant."""
+        """Complète automatiquement `name` = 'Prénom Nom' si absent."""
         if not self.name:
             fn = (self.first_name or "").strip()
             ln = (self.last_name or "").strip()
@@ -176,8 +182,9 @@ class Customer(Base):
     # ============================================================
     # 🧮 Sérialisation
     # ============================================================
+
     def as_dict(self) -> dict:
-        """Retourne la représentation simplifiée pour API / dashboard."""
+        """Retourne la représentation JSON simplifiée pour API / dashboard."""
         full_name = self.name or f"{self.first_name} {self.last_name}".strip()
         last_date = self.last_order_date()
         return {
@@ -199,6 +206,7 @@ class Customer(Base):
     # ============================================================
     # 🧾 Représentation lisible
     # ============================================================
+
     def __repr__(self) -> str:
         full_name = self.name or f"{self.first_name} {self.last_name}".strip()
         return (

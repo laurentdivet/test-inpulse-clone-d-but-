@@ -48,29 +48,8 @@ elif os.path.exists(dotenv_root):
 try:
     from backend.db import Base, engine
 
-    # ✅ Import explicite des modèles ORM (aucun module inexistant)
-    from backend.models import (
-        customer,
-        dashboard_suppliers,
-        forecast_detail,      # ✅ fichier correct, singulier
-        ingredients,
-        inventory_items,
-        menu_item,
-        order_items,
-        orders,
-        pipeline_run,
-        purchase,
-        recipe_ingredients,
-        recipes,
-        sales,
-        sales_forecast,
-        store,
-        supplier,
-        supplier_items,
-        supplier_orders,
-        user,
-        weather_data,
-    )
+    # ✅ Import des modèles ORM via __init__.py (plus propre et évite les erreurs)
+    import backend.models  # Ceci va charger tous les modèles via __init__.py
 
     SQLALCHEMY_DATABASE_URL = str(engine.url)
 

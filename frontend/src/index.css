@@ -1,9 +1,10 @@
 /* =========================================================
-   🌈 DeliceGo Frontend Base Styles
+   🌈 Délice’Go – Frontend Base Styles (v1.0.2 Stable ✅)
    ---------------------------------------------------------
-   Ce fichier combine :
-   - TailwindCSS (pour les utilitaires modernes)
-   - Quelques styles globaux légers
+   Combine :
+   - TailwindCSS utilities
+   - Variables CSS globales (couleurs, textes)
+   - Thème clair/sombre cohérent
    ========================================================= */
 
 @tailwind base;
@@ -12,23 +13,21 @@
 
 /* === Variables globales === */
 :root {
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+  --color-primary: #27ae60; /* Vert Délice’Go */
+  --color-secondary: #f2c94c; /* Jaune gourmand */
+  --color-accent: #eb5757; /* Rouge alerte */
+  --color-bg: #f9fafb; /* Fond clair */
+  --color-text: #1f2937; /* Gris anthracite */
+
+  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
     Roboto, Oxygen, Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif;
-  line-height: 1.5;
   font-weight: 400;
-
-  /* Palette principale DeliceGo */
-  --color-primary: #1e90ff;
-  --color-secondary: #ff914d;
-  --color-bg: #f9fafb;
-  --color-text: #1f2937;
-
-  color: var(--color-text);
-  background-color: var(--color-bg);
-
+  line-height: 1.6;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  color: var(--color-text);
+  background-color: var(--color-bg);
 }
 
 /* === Reset minimal === */
@@ -38,20 +37,8 @@
   padding: 0;
 }
 
-/* === Liens === */
-a {
-  font-weight: 500;
-  color: var(--color-primary);
-  text-decoration: none;
-  transition: color 0.2s ease;
-}
-a:hover {
-  color: #0c5ddf;
-}
-
-/* === Corps de page === */
+/* === Structure de page === */
 body {
-  min-width: 320px;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -59,40 +46,102 @@ body {
   color: var(--color-text);
 }
 
+/* === Liens === */
+a {
+  color: var(--color-primary);
+  font-weight: 500;
+  transition: color 0.2s ease;
+}
+a:hover {
+  color: #219653;
+}
+
 /* === Titres === */
-h1, h2, h3, h4, h5 {
-  font-weight: 600;
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: 700;
+  color: var(--color-primary);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+/* === Paragraphes === */
+p {
+  margin-bottom: 1rem;
   color: var(--color-text);
 }
 
 /* === Boutons === */
 button {
-  border-radius: 0.5rem;
+  display: inline-block;
   border: 1px solid transparent;
-  padding: 0.6em 1.2em;
+  border-radius: 0.75rem;
+  padding: 0.6em 1.3em;
   font-size: 1rem;
-  font-weight: 500;
-  font-family: inherit;
+  font-weight: 600;
   cursor: pointer;
   background-color: var(--color-primary);
   color: #fff;
   transition: all 0.25s ease;
 }
 button:hover {
-  background-color: #0c5ddf;
+  background-color: #219653;
 }
-button:focus,
 button:focus-visible {
   outline: 3px solid var(--color-secondary);
   outline-offset: 2px;
 }
 
-/* === Mode clair/sombre automatique === */
+/* === Conteneur principal === */
+/* (version sans @apply pour compatibilité PostCSS/Vite) */
+.container {
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 1rem; /* équivaut à px-4 */
+  padding-right: 1rem;
+  max-width: 1280px; /* équivaut à max-w-7xl */
+}
+@media (min-width: 640px) {
+  .container {
+    padding-left: 1.5rem; /* sm:px-6 */
+    padding-right: 1.5rem;
+  }
+}
+@media (min-width: 1024px) {
+  .container {
+    padding-left: 2rem; /* lg:px-8 */
+    padding-right: 2rem;
+  }
+}
+
+/* === Mode sombre automatique === */
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-bg: #1f2937;
+    --color-bg: #121212;
     --color-text: #f9fafb;
-    --color-primary: #3b82f6;
-    --color-secondary: #f97316;
+    --color-primary: #27ae60;
+    --color-secondary: #f2c94c;
+  }
+
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-text);
+  }
+
+  a {
+    color: var(--color-secondary);
+  }
+
+  button {
+    background-color: var(--color-secondary);
+    color: #000;
+  }
+
+  button:hover {
+    background-color: #f7d363;
   }
 }

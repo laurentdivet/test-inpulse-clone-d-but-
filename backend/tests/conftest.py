@@ -1,69 +1,104 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 # ============================================================
 # ✅ backend/tests/conftest.py
-# Configuration Pytest + SQLAlchemy pour tests isolés
+# Configuration PyTest + SQLAlchemy (base unique 'inpulse')
+# ------------------------------------------------------------
+# - Les tests utilisent directement la base MySQL 'inpulse'
+# - Chaque test s'exécute dans une transaction rollbackée
+# - Aucune donnée réelle n'est modifiée de façon permanente
 # ============================================================
 
 import os
 import sys
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import text
 from dotenv import load_dotenv
 
-# --- Ajouter le backend au PYTHONPATH ---
+# --- Ajout du dossier backend au PYTHONPATH ---
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if BASE_DIR not in sys.path:
     sys.path.append(BASE_DIR)
 
-from db import Base  # import centralisé ici
+# Import des éléments centraux SQLAlchemy
+from db import engine, SessionLocal, Base, check_connection  # depuis backend/db.py
 
-# === Charger les variables d'environnement ===
+
+# ============================================================
+# Chargement de l'environnement et vérification de la base
+# ============================================================
+
 load_dotenv()
 
-DB_USER = os.getenv("DB_USER", "root")
-DB_PASSWORD = os.getenv("DB_PASSWORD", "")
-DB_HOST = os.getenv("DB_HOST", "localhost")
-DB_PORT = os.getenv("DB_PORT", "3306")
-DB_NAME = os.getenv("DB_NAME", "inpulse_test")
+DB_NAME = os.getenv("DB_NAME", "inpulse")
+if DB_NAME != "inpulse":
+    raise RuntimeError(
+        f"❌ Mauvaise configuration: DB_NAME='{DB_NAME}'. "
+        "Les tests ne peuvent tourner que sur la base unique 'inpulse'."
+    )
 
-# --- Déterminer l’URL de connexion ---
-DB_URL = os.getenv(
-    "DB_URL",
-    f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}",
-)
+# Vérifie la connexion MySQL au démarrage
+@pytest.fixture(scope="session", autouse=True)
+def verify_db_connection():
+    """Vérifie que la base MySQL 'inpulse' est accessible avant les tests."""
+    check_connection()
 
-# 🔁 Fallback SQLite si la base de test MySQL n’existe pas
-if "mysql" not in DB_URL:
-    DB_URL = "sqlite+pysqlite:///:memory:"
-
-# --- Initialisation SQLAlchemy ---
-engine = create_engine(DB_URL, future=True, echo=False)
-TestingSessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
 # ============================================================
-# Fixtures Pytest
+# Fixtures PyTest : sessions rollback-safe
 # ============================================================
 
-@pytest.fixture(scope="session")
-def db_engine():
-    """Initialise le moteur pour toute la session de tests."""
-    Base.metadata.create_all(bind=engine)
-    yield engine
-    Base.metadata.drop_all(bind=engine)
-    engine.dispose()
+@pytest.fixture(scope="function")
+def db_session():
+    """
+    Fournit une session SQLAlchemy isolée :
+    - crée une transaction au début du test
+    - rollback automatique à la fin
+    """
+    connection = engine.connect()
+    transaction = connection.begin()
+    session = SessionLocal(bind=connection)
+
+    yield session  # le test s'exécute ici
+
+    # Rollback et nettoyage
+    session.close()
+    transaction.rollback()
+    connection.close()
 
 
 @pytest.fixture(scope="function")
-def db(db_engine):
-    """Session transactionnelle isolée pour chaque test."""
-    connection = db_engine.connect()
+def db():
+    """Alias pour db_session pour compatibilité avec les anciens tests."""
+    connection = engine.connect()
     transaction = connection.begin()
-    session = TestingSessionLocal(bind=connection)
+    session = SessionLocal(bind=connection)
 
-    try:
-        yield session
-    finally:
-        session.rollback()
-        connection.close()
-        transaction.rollback()
-        session.close()
+    yield session
+
+    session.close()
+    transaction.rollback()
+    connection.close()
+
+
+@pytest.fixture(scope="function")
+def db_engine():
+    """Fournit l'engine SQLAlchemy pour les tests qui en ont besoin."""
+    yield engine
+
+
+# ============================================================
+# Helpers optionnels
+# ============================================================
+
+@pytest.fixture(scope="function")
+def truncate_table(db_session):
+    """
+    Helper pour vider une table temporairement pendant un test.
+    Exemple :
+        truncate_table('sales_forecasts')
+    """
+    def _truncate(table_name: str):
+        db_session.execute(text(f"DELETE FROM {table_name}"))
+        db_session.commit()
+    return _truncate

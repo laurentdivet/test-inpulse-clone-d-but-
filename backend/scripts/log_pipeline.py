@@ -67,16 +67,16 @@ def start_run(db: Session, run_type: str, triggered_by: str) -> PipelineRun:
     """Crée un nouveau PipelineRun avec statut 'running'."""
     try:
         run = PipelineRun(
-            run_type=run_type.lower(),
+            run_type=run_type.upper(),
             triggered_by=triggered_by,
-            status="running",
-            started_at=datetime.now(timezone.utc),
+            status="RUNNING",
+            start_time=datetime.now(timezone.utc),
             log_messages="",
         )
         db.add(run)
         db.commit()
         db.refresh(run)
-        print(f"🆕 Nouveau PipelineRun créé (ID={run.id}, type={run_type})")
+        print(f"� Nouveau PipelineRun créé (ID={run.id}, type={run_type})")
         return run
     except SQLAlchemyError as e:
         db.rollback()
@@ -93,8 +93,8 @@ def log_run(db: Session, run_id: int, message: str) -> None:
             return
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         line = f"[{ts}] {message}"
-        existing = (run.log_messages or "").strip()
-        run.log_messages = (existing + "\n" + line).strip()
+        existing = (getattr(run, 'log_messages', None) or "").strip()
+        setattr(run, 'log_messages', (existing + "\n" + line).strip())
         db.commit()
     except SQLAlchemyError as e:
         db.rollback()
@@ -114,13 +114,14 @@ def end_run(
         if not run:
             print(f"⚠️ PipelineRun {run_id} introuvable pour end_run.")
             return
-        run.status = "success" if success else "failed"
-        run.ended_at = datetime.now(timezone.utc)
+        run.status = "SUCCESS" if success else "FAILED"
+        setattr(run, 'end_time', datetime.now(timezone.utc))
         if duration is not None:
             run.duration_seconds = duration
         if message:
             ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-            run.log_messages = (run.log_messages or "") + f"\n[{ts}] {message}"
+            existing = (getattr(run, 'log_messages', None) or "")
+            setattr(run, 'log_messages', existing + f"\n[{ts}] {message}")
         db.commit()
         print(f"🏁 PipelineRun {run_id} terminé — statut={run.status}")
     except SQLAlchemyError as e:
@@ -160,24 +161,24 @@ def log_pipeline(run_type: str, status: str, started_at: str, finished_at: str, 
         duration = round((end_dt - start_dt).total_seconds(), 2)
         triggered_by = os.getenv("RUN_CONTEXT", "manual").lower()
 
-        normalized_status = status.lower().strip()
-        if normalized_status in ("ok", "success"):
-            normalized_status = "success"
-        elif normalized_status in ("fail", "failed", "error"):
-            normalized_status = "failed"
-        elif normalized_status == "running":
-            normalized_status = "running"
+        normalized_status = status.strip().upper()
+        if normalized_status in ("OK", "SUCCESS"):
+            normalized_status = "SUCCESS"
+        elif normalized_status in ("FAIL", "FAILED", "ERROR"):
+            normalized_status = "FAILED"
+        elif normalized_status == "RUNNING":
+            normalized_status = "RUNNING"
         else:
-            normalized_status = "unknown"
+            normalized_status = "UNKNOWN"
 
         record = PipelineRun(
-            run_type=run_type.lower().strip(),
+            run_type=run_type.upper().strip(),
             status=normalized_status,
             triggered_by=triggered_by,
-            started_at=start_dt,
-            ended_at=end_dt,
+            start_time=start_dt,
+            end_time=end_dt,
             duration_seconds=duration,
-            log_file=os.path.abspath(log_file),
+            log_path=os.path.abspath(log_file),
             log_messages=f"[{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')}] Log pipeline CLI inséré.",
         )
         db.add(record)

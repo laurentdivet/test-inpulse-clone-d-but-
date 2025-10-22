@@ -2,12 +2,13 @@
 # -*- coding: utf-8 -*-
 """
 ===============================================================
-📦 Module : backend/db.py (Phase 9.15-stable)
+📦 Module : backend/db.py (v10.8.3-stable)
 ---------------------------------------------------------------
 Connexion MySQL robuste via SQLAlchemy, avec fallback automatique :
-- Tente d’abord sur l’hôte déclaré (ex: "db" pour Docker)
-- Si échec, bascule automatiquement sur "localhost"
-- Fournit une fonction utilitaire `get_engine()` et `init_db()`
+ - Tente d’abord sur l’hôte déclaré (ex : "db" pour Docker)
+ - Si échec, bascule automatiquement sur "localhost"
+ - Fournit les utilitaires `check_connection()`, `get_engine()`,
+   `init_db()` et `get_db()`
 ===============================================================
 """
 
@@ -38,10 +39,12 @@ ENV_ROOT = os.path.join(PROJECT_ROOT, ".env")
 
 env_source = None
 if os.path.exists(ENV_BACKEND):
-    load_dotenv(ENV_BACKEND, override=True)
+    # Ne pas écraser les variables d'environnement existantes (ex: DB_NAME fourni par pytest)
+    load_dotenv(ENV_BACKEND, override=False)
     env_source = ENV_BACKEND
 elif os.path.exists(ENV_ROOT):
-    load_dotenv(ENV_ROOT, override=True)
+    # Ne pas écraser les variables d'environnement existantes (ex: DB_NAME fourni par pytest)
+    load_dotenv(ENV_ROOT, override=False)
     env_source = ENV_ROOT
 
 if env_source:
@@ -79,15 +82,25 @@ def create_sqlalchemy_engine(host: str, db_name: str):
     ), url
 
 
-def test_connection(engine, url: str) -> bool:
-    """Teste la connexion au moteur donné."""
+def check_connection(engine=None, url: str | None = None) -> bool:
+    """
+    Teste la connexion au moteur fourni (ou à l’actuel),
+    renvoie True si la connexion réussit, False sinon.
+    """
+    eng = engine or globals().get("engine")
+    if eng is None:
+        return False
+
     try:
-        with engine.connect() as conn:
+        with eng.connect() as conn:
             conn.execute(text("SELECT 1"))
-        print(f"✅ Connexion à la base réussie : {url}")
+        if url:
+            print(f"✅ Connexion à la base réussie : {url}")
+        else:
+            print(f"✅ Connexion MySQL établie avec succès ({DB_NAME})")
         return True
     except Exception as e:
-        print(f"❌ Échec de connexion ({url}) : {e}")
+        print(f"❌ Échec de connexion ({url or DB_NAME}) : {e}")
         return False
 
 
@@ -104,10 +117,10 @@ def get_engine(database: str | None = None):
     # Tentative initiale (souvent 'db' en Docker)
     engine, url = create_sqlalchemy_engine(DB_HOST, db_name)
 
-    if not test_connection(engine, url):
+    if not check_connection(engine, url):
         print("🔁 Tentative de fallback automatique sur localhost...")
         engine, url = create_sqlalchemy_engine("localhost", db_name)
-        if not test_connection(engine, url):
+        if not check_connection(engine, url):
             print("💥 Impossible d’établir une connexion MySQL sur aucun hôte ('db' ni 'localhost').")
             raise SystemExit(1)
 
@@ -145,7 +158,7 @@ def get_db() -> Session:
 def init_db() -> None:
     """
     Vérifie la connexion et affiche la base active.
-    Appelée depuis main.py.
+    Appelée depuis main.py ou les scripts.
     """
     try:
         with engine.connect() as conn:

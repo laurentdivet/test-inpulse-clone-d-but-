@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🧩 Modèle : CustomerOrderItem (Délice’Go v10.3 Stable ✅)
+🧩 Modèle : CustomerOrderItem (Délice’Go v11.0 Stable ✅)
 ------------------------------------------------------------
 Représente le détail d’une commande client (frontend public).
 

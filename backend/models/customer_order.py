@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-📦 Modèle : CustomerOrder (Délice’Go v10.3 Stable ✅)
+📦 Modèle : CustomerOrder (Délice’Go v11.0 Stable ✅)
 ------------------------------------------------------------
 Lie un client à un créneau de livraison et regroupe les
 CustomerOrderItems correspondants.
@@ -64,26 +64,40 @@ class CustomerOrder(Base):
 
     customer_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("customers.id", name="fk_customer_orders_customer", ondelete="CASCADE", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "customers.id",
+            name="fk_customer_orders_customer",
+            ondelete="CASCADE",
+            onupdate="CASCADE",
+        ),
         nullable=False,
         comment="Référence vers le client ayant passé la commande",
     )
 
     store_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("stores.id", name="fk_customer_orders_store", ondelete="SET NULL", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "stores.id",
+            name="fk_customer_orders_store",
+            ondelete="SET NULL",
+            onupdate="CASCADE",
+        ),
         nullable=True,
         comment="Point de vente (magasin ou labo) rattaché à la commande",
     )
 
     delivery_slot_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("delivery_slots.id", name="fk_customer_orders_slot", ondelete="SET NULL", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "delivery_slots.id",
+            name="fk_customer_orders_slot",
+            ondelete="SET NULL",
+            onupdate="CASCADE",
+        ),
         nullable=True,
         comment="Créneau de livraison associé à la commande (facultatif)",
     )
 
-    # Montant TTC : utiliser DECIMAL (Numeric) pour éviter les erreurs flottantes
     total_amount: Mapped[Decimal] = mapped_column(
         sa.Numeric(12, 2),
         nullable=False,
@@ -120,7 +134,7 @@ class CustomerOrder(Base):
     )
 
     # ============================================================
-    # 🕓 Horodatages (MySQL : timezone=False + CURRENT_TIMESTAMP)
+    # 🕓 Horodatages
     # ============================================================
 
     created_at: Mapped[datetime] = mapped_column(
@@ -146,7 +160,7 @@ class CustomerOrder(Base):
         "Customer",
         back_populates="customer_orders",
         lazy="selectin",
-        passive_deletes=True,   # cohérent avec ondelete=CASCADE
+        passive_deletes=True,
         doc="Client ayant passé la commande.",
     )
 
@@ -154,7 +168,7 @@ class CustomerOrder(Base):
         "Store",
         back_populates="customer_orders",
         lazy="selectin",
-        passive_deletes=True,   # cohérent avec ondelete=SET NULL
+        passive_deletes=True,
         doc="Magasin ou laboratoire associé à la commande.",
     )
 
@@ -162,10 +176,11 @@ class CustomerOrder(Base):
         "DeliverySlot",
         back_populates="customer_orders",
         lazy="selectin",
-        passive_deletes=True,   # cohérent avec ondelete=SET NULL (v10.3)
+        passive_deletes=True,
         doc="Créneau de livraison sélectionné par le client.",
     )
 
+    # ✅ Cohérent avec CustomerOrderItem.order
     items: Mapped[list["CustomerOrderItem"]] = relationship(
         "CustomerOrderItem",
         back_populates="order",
@@ -211,16 +226,12 @@ class CustomerOrder(Base):
     # ============================================================
 
     def compute_total(self) -> Decimal:
-        """
-        Recalcule le total TTC de la commande à partir des CustomerOrderItems.
-        Préfère Decimal pour éviter les imprécisions binaires.
-        """
+        """Recalcule le total TTC de la commande à partir des CustomerOrderItems."""
         try:
             total = sum(
                 (item.compute_total() for item in (self.items or [])),
                 start=Decimal("0.00"),
             )
-            # Normalise à 2 décimales
             self.total_amount = (total or Decimal("0.00")).quantize(Decimal("0.01"))
         except Exception:
             self.total_amount = Decimal("0.00")
@@ -236,7 +247,6 @@ class CustomerOrder(Base):
         if self.payment_status == "paid":
             self.payment_status = "refunded"
         if reason:
-            # On annote la méthode de paiement pour traçabilité légère
             base = self.payment_method or ""
             suffix = f" | Annulée : {reason}"
             self.payment_method = f"{base}{suffix}" if suffix not in base else base

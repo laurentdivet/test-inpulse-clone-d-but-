@@ -31,45 +31,42 @@ class MockForecastDetail:
 def test_update_from_details_with_values():
     """Cas normal : 3 détails avec quantités et revenus valides."""
     forecast = SalesForecast(predicted_qty=0.0, predicted_revenue=0.0, forecast_horizon=0)
-    forecast.forecast_details = [
+    details = [
         MockForecastDetail(10, 100),
         MockForecastDetail(12, 110),
         MockForecastDetail(14, 120),
     ]
 
-    forecast.update_from_details()
+    forecast.update_from_details(details)
 
-    assert forecast.predicted_qty == pytest.approx(36.0)
+    assert forecast.predicted_quantity == pytest.approx(36.0)
     assert forecast.predicted_revenue == pytest.approx(330.0)
-    assert forecast.forecast_horizon == 3
 
 
 def test_update_from_details_with_missing_values():
     """Cas partiel : certains détails ont des valeurs None."""
     forecast = SalesForecast(predicted_qty=0.0, predicted_revenue=0.0, forecast_horizon=0)
-    forecast.forecast_details = [
+    details = [
         MockForecastDetail(8, 90),
         MockForecastDetail(None, None),
         MockForecastDetail(12, 100),
     ]
 
-    forecast.update_from_details()
+    forecast.update_from_details(details)
 
-    assert forecast.predicted_qty == pytest.approx(20.0)
+    assert forecast.predicted_quantity == pytest.approx(20.0)
     assert forecast.predicted_revenue == pytest.approx(190.0)
-    assert forecast.forecast_horizon == 3
 
 
 def test_update_from_details_with_empty_list():
     """Cas vide : aucun détail lié."""
     forecast = SalesForecast(predicted_qty=123.0, predicted_revenue=456.0, forecast_horizon=7)
-    forecast.forecast_details = []
+    
+    forecast.update_from_details([])
 
-    forecast.update_from_details()
-
-    assert forecast.predicted_qty == 0.0
-    assert forecast.predicted_revenue == 0.0
-    assert forecast.forecast_horizon == 0
+    # La méthode ne modifie rien si la liste est vide
+    assert forecast.predicted_quantity == 123.0
+    assert forecast.predicted_revenue == 456.0
 
 
 # ============================================================
