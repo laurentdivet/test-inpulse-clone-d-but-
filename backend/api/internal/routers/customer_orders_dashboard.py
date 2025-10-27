@@ -2,12 +2,12 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🧩 Routeur API : Customer Orders Dashboard (v10.8.4 FULL STABLE ✅)
+🧩 Routeur API : Customer Orders Dashboard (Délice’Go v13.4 FULL STABLE ✅)
 ------------------------------------------------------------
 Expose les vues SQL agrégées des commandes clients en lecture seule.
 
 Vues utilisées :
- - view_customer_orders_summary
+ - view_customer_orders_dashboard
  - view_customer_orders_by_store
  - view_customer_orders_by_item
 
@@ -33,11 +33,6 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from backend.db import get_db
-from backend.models.views.customer_orders_views import (
-    ViewCustomerOrdersSummary,
-    ViewCustomerOrdersByStore,
-    ViewCustomerOrdersByItem,
-)
 
 router = APIRouter(
     prefix="/api/internal/customer-orders",
@@ -52,16 +47,18 @@ router = APIRouter(
 def get_customer_orders_summary(db: Session = Depends(get_db)):
     """Retourne la synthèse globale des commandes clients."""
     try:
-        result = db.query(ViewCustomerOrdersSummary).first()
+        query = text("SELECT * FROM view_customer_orders_dashboard;")
+        result = db.execute(query).mappings().first()
         if not result:
-            return JSONResponse(content={"message": "Aucune donnée disponible"})
+            return JSONResponse(content={"message": "Aucune donnée disponible"}, status_code=200)
+
         return {
-            "total_orders": int(result.total_orders or 0),
-            "total_customers": int(result.total_customers or 0),
-            "total_revenue": round(float(result.total_revenue or 0.0), 2),
-            "avg_order_value": round(float(result.avg_order_value or 0.0), 2),
-            "first_order_date": str(result.first_order_date) if result.first_order_date else None,
-            "last_order_date": str(result.last_order_date) if result.last_order_date else None,
+            "total_orders": int(result.get("total_orders_global", 0)),
+            "total_customers": int(result.get("total_customers_global", 0)),
+            "total_revenue": round(float(result.get("total_revenue_global", 0.0)), 2),
+            "avg_order_value": round(float(result.get("avg_order_value_global", 0.0)), 2),
+            "first_order_date": str(result.get("first_order_date")) if result.get("first_order_date") else None,
+            "last_order_date": str(result.get("last_order_date")) if result.get("last_order_date") else None,
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"💥 Erreur lecture summary : {e}")
@@ -74,19 +71,18 @@ def get_customer_orders_summary(db: Session = Depends(get_db)):
 def get_customer_orders_by_store(db: Session = Depends(get_db)):
     """Retourne la répartition des commandes par magasin."""
     try:
-        rows = db.query(ViewCustomerOrdersByStore).all()
-        if not rows:
-            return []
+        query = text("SELECT * FROM view_customer_orders_by_store;")
+        rows = db.execute(query).mappings().all()
         return [
             {
-                "store_id": r.store_id,
-                "store_name": r.store_name,
-                "total_orders": int(r.total_orders or 0),
-                "unique_customers": int(r.unique_customers or 0),
-                "total_revenue": round(float(r.total_revenue or 0.0), 2),
-                "avg_order_value": round(float(r.avg_order_value or 0.0), 2),
-                "first_order_date": str(r.first_order_date) if r.first_order_date else None,
-                "last_order_date": str(r.last_order_date) if r.last_order_date else None,
+                "store_id": r.get("store_id"),
+                "store_name": r.get("store_name"),
+                "total_orders": int(r.get("total_orders", 0)),
+                "unique_customers": int(r.get("unique_customers", 0)),
+                "total_revenue": round(float(r.get("total_revenue", 0.0)), 2),
+                "avg_order_value": round(float(r.get("avg_order_value", 0.0)), 2),
+                "first_order_date": str(r.get("first_order_date")) if r.get("first_order_date") else None,
+                "last_order_date": str(r.get("last_order_date")) if r.get("last_order_date") else None,
             }
             for r in rows
         ]
@@ -101,19 +97,18 @@ def get_customer_orders_by_store(db: Session = Depends(get_db)):
 def get_customer_orders_by_item(db: Session = Depends(get_db)):
     """Retourne la répartition des commandes par produit."""
     try:
-        rows = db.query(ViewCustomerOrdersByItem).all()
-        if not rows:
-            return []
+        query = text("SELECT * FROM view_customer_orders_by_item;")
+        rows = db.execute(query).mappings().all()
         return [
             {
-                "menu_item_id": r.menu_item_id,
-                "menu_item_name": r.menu_item_name,
-                "category": r.category,
-                "total_qty_sold": int(r.total_qty_sold or 0),
-                "total_revenue": round(float(r.total_revenue or 0.0), 2),
-                "total_orders": int(r.total_orders or 0),
-                "unique_customers": int(r.unique_customers or 0),
-                "last_order_date": str(r.last_order_date) if r.last_order_date else None,
+                "menu_item_id": r.get("menu_item_id"),
+                "menu_item_name": r.get("menu_item_name"),
+                "category": r.get("category"),
+                "total_qty_sold": int(r.get("total_qty_sold", 0)),
+                "total_revenue": round(float(r.get("total_revenue", 0.0)), 2),
+                "total_orders": int(r.get("total_orders", 0)),
+                "unique_customers": int(r.get("unique_customers", 0)),
+                "last_order_date": str(r.get("last_order_date")) if r.get("last_order_date") else None,
             }
             for r in rows
         ]
@@ -133,9 +128,9 @@ def export_customer_orders_csv(db: Session = Depends(get_db)):
     try:
         def _query(view: str):
             """Retourne le contenu brut d’une vue SQL."""
-            return [dict(r) for r in db.execute(text(f"SELECT * FROM {view}")).mappings().all()]
+            return [dict(r) for r in db.execute(text(f"SELECT * FROM {view};")).mappings().all()]
 
-        data_summary = _query("view_customer_orders_summary")
+        data_summary = _query("view_customer_orders_dashboard")
         data_store = _query("view_customer_orders_by_store")
         data_item = _query("view_customer_orders_by_item")
 
@@ -182,5 +177,5 @@ def healthcheck():
     return {
         "status": "ok",
         "module": "customer_orders_dashboard",
-        "version": "10.8.4",
+        "version": "13.4",
     }

@@ -1,0 +1,99 @@
+# ============================================================
+# 🐳 Docker Compose — Délice’Go Backend (v14.2 Stable ✅)
+# ------------------------------------------------------------
+# Stack complète : FastAPI + MySQL + Redis + Scheduler
+# Compatible avec LibreChat (ports isolés, .env monté)
+# Auteur : Laurent DIVET
+# ============================================================
+
+version: "3.9"
+
+services:
+  # ----------------------------------------------------------
+  # 🧠 API principale (FastAPI)
+  # ----------------------------------------------------------
+  inpulse_api:
+    container_name: inpulse_api
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: always
+    env_file:
+      - .env
+    environment:
+      - APP_ENV=production
+      - TZ=Europe/Paris
+    volumes:
+      - ./backend:/app/backend
+      - ./backend/logs:/app/backend/logs
+    ports:
+      - "8000:8000"
+    depends_on:
+      inpulse_db:
+        condition: service_healthy
+      inpulse_redis:
+        condition: service_started
+
+  # ----------------------------------------------------------
+  # 🗄️ Base de données MySQL
+  # ----------------------------------------------------------
+  inpulse_db:
+    container_name: inpulse_db
+    image: mysql:8.0
+    restart: always
+    command: --default-authentication-plugin=mysql_native_password
+    environment:
+      MYSQL_ROOT_PASSWORD: SuperMotDePasseAI2025!
+      MYSQL_DATABASE: inpulse
+      MYSQL_USER: inpulse
+      MYSQL_PASSWORD: SuperMotDePasseAI2025!
+    ports:
+      - "3306:3306"
+    volumes:
+      - db_data_inpulse:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # ----------------------------------------------------------
+  # ⚡ Redis — files d’attente et cache
+  # ----------------------------------------------------------
+  inpulse_redis:
+    container_name: inpulse_redis
+    image: redis:7.2-alpine
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data_inpulse:/data
+
+  # ----------------------------------------------------------
+  # ⏱️ Scheduler — tâches planifiées (prévisions, seed, etc.)
+  # ----------------------------------------------------------
+  inpulse_scheduler:
+    container_name: inpulse_scheduler
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: always
+    command: ["python", "backend/scripts/scheduler.py"]
+    env_file:
+      - .env
+    depends_on:
+      inpulse_db:
+        condition: service_healthy
+      inpulse_redis:
+        condition: service_started
+    volumes:
+      - ./backend:/app/backend
+      - ./backend/logs:/app/backend/logs
+
+# ------------------------------------------------------------
+# 🧱 Volumes persistants
+# ------------------------------------------------------------
+volumes:
+  db_data_inpulse:
+  redis_data_inpulse:

@@ -1,0 +1,86 @@
+# ============================================================
+# 🚀 Makefile.prod — Déploiement Délice’Go v13.3 Stable
+# ------------------------------------------------------------
+# Environnement : Production (MySQL + FastAPI + React)
+# Utilise docker-compose.production.yml
+# ============================================================
+
+PYTHON := python
+BACKEND := backend
+FRONTEND := frontend
+DATABASE_URL := mysql+pymysql://inpulse:SuperMotDePasseAI2025!@127.0.0.1:3306/inpulse
+PYTHONPATH := .
+
+# ============================================================
+# 🧩 Docker & Environnement
+# ============================================================
+
+# Lancer tous les conteneurs (backend, frontend, mysql, etc.)
+up:
+	@echo "🚀 Démarrage des services (production)..."
+	docker-compose -f docker-compose.production.yml up -d
+
+# Arrêter les conteneurs
+down:
+	@echo "🛑 Arrêt des conteneurs..."
+	docker-compose -f docker-compose.production.yml down
+
+# Rebuild des images
+rebuild:
+	@echo "🔄 Reconstruction des images Docker..."
+	docker-compose -f docker-compose.production.yml build --no-cache
+
+# Logs du backend (FastAPI)
+logs-backend:
+	@docker-compose -f docker-compose.production.yml logs -f backend
+
+# Logs du frontend (Nginx)
+logs-frontend:
+	@docker-compose -f docker-compose.production.yml logs -f frontend
+
+# ============================================================
+# 🧱 Base de données (Production)
+# ============================================================
+
+# Appliquer toutes les migrations SQL sur la base production
+migrate:
+	@echo "📜 Application des migrations SQL sur 'inpulse'..."
+	for f in $(BACKEND)/models/sql/*.sql; do \
+		echo "→ $$f"; \
+		mysql -u inpulse -pSuperMotDePasseAI2025! -h 127.0.0.1 -D inpulse < $$f; \
+	done
+
+# Lancer le seed complet v3 sur la base 'inpulse'
+seed:
+	@echo "🌱 Seed complet en base production (inpulse)..."
+	PYTHONPATH=$(PYTHONPATH) DATABASE_URL=$(DATABASE_URL) $(PYTHON) $(BACKEND)/scripts/seed_database_v3.py
+
+# Vérifier cohérence ORM/SQL production
+validate:
+	@echo "🔍 Validation du schéma ORM/SQL en production..."
+	PYTHONPATH=$(PYTHONPATH) DATABASE_URL=$(DATABASE_URL) $(PYTHON) $(BACKEND)/scripts/validate_schema.py
+
+# ============================================================
+# 📦 Build du frontend
+# ============================================================
+
+build-frontend:
+	@echo "📦 Build du frontend React pour production..."
+	cd $(FRONTEND) && npm install && npm run build
+
+# ============================================================
+# 🧹 Maintenance / Nettoyage
+# ============================================================
+
+clean:
+	@echo "🧹 Nettoyage des caches et fichiers temporaires..."
+	find . -type d -name "__pycache__" -exec rm -rf {} +
+	find . -type f -name "*.pyc" -delete
+	docker system prune -f
+
+# ============================================================
+# 🔁 Routine complète de déploiement
+# ============================================================
+
+deploy: rebuild migrate seed build-frontend up
+	@echo "✅ Déploiement complet effectué avec succès !"

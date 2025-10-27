@@ -2,16 +2,16 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-📈 Dashboard : Customer Orders (Délice’Go v10.8.4 FULL STABLE ✅)
+📈 Dashboard : Customer Orders (Délice’Go v13.4 FULL STABLE ✅)
 ------------------------------------------------------------
 Affiche la synthèse consolidée des commandes clients :
 
  • Indicateurs globaux (CA, commandes, clients)
  • Meilleur magasin (CA & commandes)
  • Meilleur produit (CA & quantités)
- • Graphique barres Top 5 magasins & produits
+ • Graphiques Top 5 magasins & produits
 
-Données issues de la vue SQL :
+Données issues des vues SQL :
     → view_customer_orders_dashboard
     → view_customer_orders_by_store
     → view_customer_orders_by_item
@@ -19,82 +19,121 @@ Données issues de la vue SQL :
 """
 
 from __future__ import annotations
-
 import pandas as pd
 import plotly.express as px
-from dash import html, dcc
-from sqlalchemy.orm import Session
-from backend.db import get_session
-from backend.models.views.customer_orders_views import (
-    ViewCustomerOrdersDashboard,
-    ViewCustomerOrdersByStore,
-    ViewCustomerOrdersByItem,
-)
+from dash import Dash, html, dcc
+from sqlalchemy import text
+from backend.db import SessionLocal
+from backend.config import load_env
 
 # ============================================================
-# 🧩 Utilitaire : Récupération des données SQL
+# ⚙️ Initialisation environnement & connexion
+# ============================================================
+load_env()
+session = SessionLocal()
+engine = session.get_bind()
+
+
+# ============================================================
+# 🧩 Récupération des données SQL
 # ============================================================
 def fetch_customer_orders_data() -> dict[str, pd.DataFrame]:
     """Charge toutes les vues nécessaires depuis la base."""
-    with get_session() as db:  # type: Session
-        summary = pd.read_sql(db.query(ViewCustomerOrdersDashboard).statement, db.bind)
-        stores = pd.read_sql(db.query(ViewCustomerOrdersByStore).statement, db.bind)
-        items = pd.read_sql(db.query(ViewCustomerOrdersByItem).statement, db.bind)
-    return {"summary": summary, "stores": stores, "items": items}
+    views = {
+        "summary": "view_customer_orders_dashboard",
+        "stores": "view_customer_orders_by_store",
+        "items": "view_customer_orders_by_item",
+    }
+
+    dataframes = {}
+    for key, view_name in views.items():
+        try:
+            df = pd.read_sql(text(f"SELECT * FROM {view_name}"), engine)
+            dataframes[key] = df
+        except Exception as e:
+            print(f"⚠️ Impossible de charger {view_name} : {e}")
+            dataframes[key] = pd.DataFrame()
+    return dataframes
 
 
 # ============================================================
 # 🎨 Layout principal
 # ============================================================
-def register_layout(app):
-    """Construit le layout Dash complet pour /dashboard/customer-orders."""
+def create_dashboard():
+    """Construit le dashboard complet."""
+    app = Dash(__name__)
+    app.title = "Délice’Go – Commandes Clients"
 
     data = fetch_customer_orders_data()
-    summary = data["summary"].iloc[0] if not data["summary"].empty else None
-    stores = data["stores"]
-    items = data["items"]
+    summary_df = data["summary"]
+    stores_df = data["stores"]
+    items_df = data["items"]
+
+    summary = summary_df.iloc[0] if not summary_df.empty else None
+
+    # === Sécurisation des valeurs numériques ===
+    def safe_num(value, default=0.0):
+        """Convertit None, NaN ou vide en valeur numérique par défaut."""
+        try:
+            if pd.isna(value) or value in (None, "", "NULL"):
+                return default
+            return float(value)
+        except Exception:
+            return default
 
     # === KPI Cards ===
     kpi_cards = []
     if summary is not None:
+        total_revenue = safe_num(summary.get("total_revenue_global"))
+        total_orders = int(safe_num(summary.get("total_orders_global")))
+        total_customers = int(safe_num(summary.get("total_customers_global")))
+        avg_order_value = safe_num(summary.get("avg_order_value_global"))
+
         kpi_cards = [
             html.Div(
                 className="bg-white shadow rounded-2xl p-4 text-center",
                 children=[
                     html.H4("💰 Chiffre d’affaires total", className="text-gray-500 text-sm"),
-                    html.H2(f"{summary.total_revenue_global:,.0f} €", className="text-2xl font-bold text-green-600"),
+                    html.H2(f"{total_revenue:,.0f} €", className="text-2xl font-bold text-green-600"),
                 ],
             ),
             html.Div(
                 className="bg-white shadow rounded-2xl p-4 text-center",
                 children=[
                     html.H4("🧾 Commandes", className="text-gray-500 text-sm"),
-                    html.H2(f"{int(summary.total_orders_global or 0):,}", className="text-2xl font-bold text-blue-600"),
+                    html.H2(f"{total_orders:,}", className="text-2xl font-bold text-blue-600"),
                 ],
             ),
             html.Div(
                 className="bg-white shadow rounded-2xl p-4 text-center",
                 children=[
                     html.H4("👥 Clients uniques", className="text-gray-500 text-sm"),
-                    html.H2(f"{int(summary.total_customers_global or 0):,}", className="text-2xl font-bold text-purple-600"),
+                    html.H2(f"{total_customers:,}", className="text-2xl font-bold text-purple-600"),
                 ],
             ),
             html.Div(
                 className="bg-white shadow rounded-2xl p-4 text-center",
                 children=[
                     html.H4("🛒 Panier moyen", className="text-gray-500 text-sm"),
-                    html.H2(f"{summary.avg_order_value_global:,.2f} €", className="text-2xl font-bold text-orange-500"),
+                    html.H2(f"{avg_order_value:,.2f} €", className="text-2xl font-bold text-orange-500"),
                 ],
             ),
+        ]
+    else:
+        kpi_cards = [
+            html.Div(
+                className="col-span-4 bg-yellow-50 text-center p-6 rounded-2xl shadow",
+                children="⚠️ Aucune donnée disponible dans la base pour les commandes clients.",
+            )
         ]
 
     # === Graphiques ===
     fig_stores = None
     fig_items = None
 
-    if not stores.empty:
+    if not stores_df.empty:
         fig_stores = px.bar(
-            stores.sort_values("total_revenue", ascending=False).head(5),
+            stores_df.sort_values("total_revenue", ascending=False).head(5),
             x="store_name",
             y="total_revenue",
             color="store_name",
@@ -102,14 +141,18 @@ def register_layout(app):
             labels={"store_name": "Magasin", "total_revenue": "Chiffre d’affaires (€)"},
         )
 
-    if not items.empty:
+    if not items_df.empty:
         fig_items = px.bar(
-            items.sort_values("total_revenue", ascending=False).head(5),
+            items_df.sort_values("total_revenue", ascending=False).head(5),
             x="menu_item_name",
             y="total_revenue",
             color="category",
             title="🍱 Top 5 Produits par Chiffre d’Affaires",
-            labels={"menu_item_name": "Produit", "total_revenue": "Chiffre d’affaires (€)", "category": "Catégorie"},
+            labels={
+                "menu_item_name": "Produit",
+                "total_revenue": "Chiffre d’affaires (€)",
+                "category": "Catégorie",
+            },
         )
 
     # === Layout global ===
@@ -139,7 +182,17 @@ def register_layout(app):
             ),
             html.Footer(
                 className="mt-10 text-center text-sm text-gray-400",
-                children="Délice’Go Dashboard v10.8.4 • Données consolidées en temps réel",
+                children="Délice’Go Dashboard v13.4 • Données consolidées en temps réel",
             ),
         ],
     )
+
+    return app
+
+
+# ============================================================
+# 🚀 Lancement du serveur Dash
+# ============================================================
+if __name__ == "__main__":
+    app = create_dashboard()
+    app.run(debug=True, port=8050)

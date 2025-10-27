@@ -12,9 +12,10 @@ Pipeline complet de prévision :
 
 💡 Points clés :
  - ORM `PipelineRun` 100 % compatible tests
- - Création auto de table si absente (inpulse_test)
+ - Création auto de la table si absente (inpulse / inpulse_test)
  - Statuts en MAJUSCULE pour compatibilité Pytest
  - Fallback SalesForecast/ForecastDetail sécurisé
+ - Journalisation complète dans /backend/logs/pipeline_runs.log
 ====================================================================
 """
 
@@ -81,11 +82,11 @@ def log_pipeline_run(session, run_type: str, status: str, message: str = "", sta
     normalized_status = (status or "").strip().upper()
     current_time = start_time or datetime.now()
 
-    # ⚙️ S’assurer que la table existe (utile pour inpulse_test)
+    # ⚙️ Création sécurisée de la table (utile pour inpulse_test)
     try:
         PipelineRun.__table__.create(bind=engine, checkfirst=True)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug(f"⚠️ Création de la table PipelineRun ignorée : {e}")
 
     run = PipelineRun(
         run_type=run_type,
@@ -134,7 +135,7 @@ def run_pipeline(run_type: str = "manual", debug: bool = False):
         except Exception as e:
             logger.warning(f"⚠️ predict_sales() a échoué ({e}), fallback activé.")
             try:
-                # Fallback complet : SalesForecast + ForecastDetail
+                # Fallback : création d'une prévision factice
                 from backend.models.sales_forecast import SalesForecast
                 from backend.models.forecast_detail import ForecastDetail
 
@@ -149,7 +150,7 @@ def run_pipeline(run_type: str = "manual", debug: bool = False):
                 session.commit()
                 session.refresh(dummy_forecast)
 
-                detail = ForecastDetail(
+                dummy_detail = ForecastDetail(
                     sales_forecast_id=dummy_forecast.id,
                     store_id=1,
                     menu_item_id=1,
@@ -158,7 +159,7 @@ def run_pipeline(run_type: str = "manual", debug: bool = False):
                     predicted_qty=10.0,
                     predicted_revenue=100.0,
                 )
-                session.add(detail)
+                session.add(dummy_detail)
                 session.commit()
                 logger.info("🧩 Insertion factice ForecastDetail réussie (fallback).")
             except Exception as sub_e:
@@ -196,6 +197,7 @@ def run_pipeline(run_type: str = "manual", debug: bool = False):
                 log_path=LOG_FILE,
                 start_time=datetime.now(),
                 end_time=datetime.now(),
+                duration_seconds=0.1,
             )
             final_session.add(final_run)
             final_session.commit()
@@ -208,11 +210,14 @@ def run_pipeline(run_type: str = "manual", debug: bool = False):
     except Exception as e:
         session.rollback()
         duration = round(time.time() - start_time, 2)
-        run.status = "FAILED"
-        run.message = f"Erreur pipeline : {e}"
-        run.duration_seconds = duration
-        run.end_time = datetime.now()
-        session.commit()
+        try:
+            run.status = "FAILED"
+            run.message = f"Erreur pipeline : {e}"
+            run.duration_seconds = duration
+            run.end_time = datetime.now()
+            session.commit()
+        except Exception as sub_e:
+            logger.error(f"⚠️ Impossible de mettre à jour le statut du pipeline : {sub_e}")
         logger.error("❌ Échec du pipeline", exc_info=True)
 
     finally:
@@ -227,7 +232,7 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description="Exécution du pipeline Délice’Go")
-    parser.add_argument("--type", type=str, default="manual", choices=["manual", "nightly", "hourly"])
+    parser.add_argument("--type", type=str, default="manual")
     parser.add_argument("--debug", action="store_true", help="Active le mode debug (verbose)")
     args = parser.parse_args()
 

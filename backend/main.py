@@ -114,6 +114,12 @@ from backend.api.routers import (
     mock_orders,       # ✅ commandes clients factices
 )
 
+# 🔸 ROUTEURS INTERNES (namespace /api/internal/…)
+#     -> ajoute le routeur Customer Orders Dashboard
+from backend.api.internal.routers import (
+    customer_orders_dashboard,   # → /api/internal/customer-orders/*
+)
+
 # ============================================================
 # 🧩 Montage des routes REST
 # ============================================================
@@ -130,6 +136,11 @@ app.include_router(pipeline_stats.router, prefix="/api/pipeline/stats", tags=["p
 app.include_router(monitoring.router, prefix="/api/monitoring", tags=["monitoring"])
 app.include_router(menu_items.router)   # → /api/menu-items
 app.include_router(mock_orders.router)  # → /api/customers/{id}/orders (mock)
+
+# 🔹 Montage du routeur interne Customer Orders (corrige les 404)
+#     Le préfixe est déjà défini dans le routeur : /api/internal/customer-orders
+app.include_router(customer_orders_dashboard.router)
+
 logger.info("✅ Tous les routeurs REST montés avec succès.")
 
 # ============================================================

@@ -2,10 +2,13 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-📦 Modèle : CustomerOrder (Délice’Go v11.0 Stable ✅)
+📦 Modèle : CustomerOrder (Délice’Go v11.1 Stable ✅)
 ------------------------------------------------------------
-Lie un client à un créneau de livraison et regroupe les
-CustomerOrderItems correspondants.
+Représente une commande client passée via le site ou
+l’application Délice’Go.
+
+Elle relie un client, un magasin (ou labo) et un créneau
+de livraison, et regroupe plusieurs CustomerOrderItems.
 
 🔗 Liens :
  - Customer → client rattaché (obligatoire)
@@ -30,20 +33,18 @@ class CustomerOrder(Base):
     """
     Table : customer_orders
     -----------------------
-    Représente une commande client passée via le site ou l’application.
+    Commande client (site ou application).
     """
 
     __tablename__ = "customer_orders"
     __module__ = "backend.models.customer_order"
 
     __table_args__ = (
-        # Index & perfs
         sa.Index("ix_customer_orders_customer_id", "customer_id"),
         sa.Index("ix_customer_orders_store_id", "store_id"),
         sa.Index("ix_customer_orders_delivery_slot_id", "delivery_slot_id"),
         sa.Index("ix_customer_orders_status", "status"),
         sa.Index("ix_customer_orders_created_at", "created_at"),
-        # MySQL options
         {
             "mysql_engine": "InnoDB",
             "mysql_charset": "utf8mb4",
@@ -83,7 +84,7 @@ class CustomerOrder(Base):
             onupdate="CASCADE",
         ),
         nullable=True,
-        comment="Point de vente (magasin ou labo) rattaché à la commande",
+        comment="Magasin (ou laboratoire) associé à la commande",
     )
 
     delivery_slot_id: Mapped[int | None] = mapped_column(
@@ -95,7 +96,7 @@ class CustomerOrder(Base):
             onupdate="CASCADE",
         ),
         nullable=True,
-        comment="Créneau de livraison associé à la commande (facultatif)",
+        comment="Créneau de livraison sélectionné (facultatif)",
     )
 
     total_amount: Mapped[Decimal] = mapped_column(
@@ -141,7 +142,7 @@ class CustomerOrder(Base):
         sa.DateTime(timezone=False),
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Date de création de la commande",
+        comment="Date/heure de création de la commande",
     )
 
     updated_at: Mapped[datetime] = mapped_column(
@@ -149,7 +150,7 @@ class CustomerOrder(Base):
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
-        comment="Date de dernière mise à jour de la commande",
+        comment="Date/heure de dernière mise à jour",
     )
 
     # ============================================================
@@ -180,27 +181,25 @@ class CustomerOrder(Base):
         doc="Créneau de livraison sélectionné par le client.",
     )
 
-    # ✅ Cohérent avec CustomerOrderItem.order
     items: Mapped[list["CustomerOrderItem"]] = relationship(
         "CustomerOrderItem",
         back_populates="order",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Liste des produits ou menus contenus dans la commande.",
+        doc="Produits ou menus contenus dans la commande.",
     )
 
     # ============================================================
-    # ✅ Validations simples
+    # ✅ Validations
     # ============================================================
 
     @validates("total_amount")
     def _validate_total_amount(self, key: str, value) -> Decimal:
+        """Assure que total_amount est un Decimal quantifié à 2 décimales."""
         if value is None:
             return Decimal("0.00")
-        if isinstance(value, float):
+        if isinstance(value, (float, int)):
             value = Decimal(str(value))
-        if isinstance(value, int):
-            value = Decimal(value)
         if not isinstance(value, Decimal):
             value = Decimal(str(value))
         return value.quantize(Decimal("0.01"))
@@ -209,16 +208,14 @@ class CustomerOrder(Base):
     def _validate_status(self, key: str, value: str) -> str:
         allowed = {"pending", "confirmed", "preparing", "ready", "delivered", "cancelled"}
         if value not in allowed:
-            raise ValueError(f"Status invalide: {value}")
+            raise ValueError(f"Status invalide : {value}")
         return value
 
     @validates("payment_status")
     def _validate_payment_status(self, key: str, value: str | None) -> str | None:
-        if value is None:
-            return value
         allowed = {"pending", "paid", "refunded"}
-        if value not in allowed:
-            raise ValueError(f"Payment status invalide: {value}")
+        if value and value not in allowed:
+            raise ValueError(f"Payment status invalide : {value}")
         return value
 
     # ============================================================
@@ -226,15 +223,9 @@ class CustomerOrder(Base):
     # ============================================================
 
     def compute_total(self) -> Decimal:
-        """Recalcule le total TTC de la commande à partir des CustomerOrderItems."""
-        try:
-            total = sum(
-                (item.compute_total() for item in (self.items or [])),
-                start=Decimal("0.00"),
-            )
-            self.total_amount = (total or Decimal("0.00")).quantize(Decimal("0.01"))
-        except Exception:
-            self.total_amount = Decimal("0.00")
+        """Recalcule le total TTC à partir des CustomerOrderItems."""
+        total = sum((item.compute_total() for item in self.items or []), start=Decimal("0.00"))
+        self.total_amount = (total or Decimal("0.00")).quantize(Decimal("0.01"))
         return self.total_amount
 
     def is_paid(self) -> bool:
@@ -242,21 +233,19 @@ class CustomerOrder(Base):
         return self.payment_status == "paid"
 
     def mark_cancelled(self, reason: str | None = None) -> None:
-        """Annule la commande avec raison optionnelle (et marque payé→remboursé)."""
+        """Annule la commande et ajuste le paiement si besoin."""
         self.status = "cancelled"
         if self.payment_status == "paid":
             self.payment_status = "refunded"
         if reason:
-            base = self.payment_method or ""
-            suffix = f" | Annulée : {reason}"
-            self.payment_method = f"{base}{suffix}" if suffix not in base else base
+            self.payment_method = (self.payment_method or "") + f" | Annulée : {reason}"
 
     # ============================================================
     # 🧮 Sérialisation
     # ============================================================
 
     def as_dict(self) -> dict:
-        """Retourne une représentation JSON complète pour l’API publique."""
+        """Retourne une représentation JSON complète pour API/Dashboard."""
         return {
             "id": self.id,
             "customer_id": self.customer_id,
@@ -267,7 +256,7 @@ class CustomerOrder(Base):
             "status": self.status,
             "payment_method": self.payment_method,
             "payment_status": self.payment_status,
-            "total_amount": float(self.total_amount or Decimal("0.00")),
+            "total_amount": float(self.total_amount or 0),
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
             "items": [item.as_dict() for item in self.items] if self.items else [],

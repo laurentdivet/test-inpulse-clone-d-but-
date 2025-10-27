@@ -1,45 +1,72 @@
-# =========================
-# 🐍 STAGE 1 : Build backend
-# =========================
-FROM python:3.12-slim AS builder
+# ============================================================
+# 🐳 Dockerfile — Backend Délice’Go (v14.0 Stable ✅)
+# ------------------------------------------------------------
+# Environnement complet :
+#  • FastAPI + SQLAlchemy + XGBoost + MySQL
+#  • Compatible Alembic, Pipelines, et Tests Pytest
+# Inspiré d’Inpulse.ai — Optimisé pour Délice’Go
+# Auteur : Laurent DIVET
+# ============================================================
 
-# Définir le répertoire de travail
+FROM python:3.11-slim
+
+# ------------------------------------------------------------
+# 🧰 Configuration système de base
+# ------------------------------------------------------------
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DEBIAN_FRONTEND=noninteractive \
+    TZ=Europe/Paris
+
 WORKDIR /app
 
-# Variables d’environnement Python
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
-
-# Installer les dépendances système minimales (MariaDB = remplaçant de MySQL)
-RUN apt-get update && apt-get install -y \
+# ------------------------------------------------------------
+# 🧩 Installation des dépendances système
+# ------------------------------------------------------------
+RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
-    libmariadb-dev \
-    pkg-config \
+    gcc \
+    g++ \
+    libpq-dev \
+    default-libmysqlclient-dev \
+    curl \
+    git \
+    && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Copier uniquement le fichier des dépendances
-COPY backend/requirements.txt .
+# ------------------------------------------------------------
+# 📦 Installation des dépendances Python
+# ------------------------------------------------------------
+COPY backend/requirements.txt /app/requirements.txt
 
-# Installer les dépendances Python dans le conteneur
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --upgrade pip setuptools wheel \
+    && pip install -r /app/requirements.txt \
+    && pip cache purge
 
+# ------------------------------------------------------------
+# 📁 Copie du code source backend
+# ------------------------------------------------------------
+COPY backend /app/backend
 
-# =========================
-# ⚙️ STAGE 2 : Runtime FastAPI
-# =========================
-FROM python:3.12-slim
+# ------------------------------------------------------------
+# ⚙️ Variables d’environnement
+# ------------------------------------------------------------
+ENV PYTHONPATH=/app \
+    APP_ENV=production \
+    DATABASE_URL=mysql+pymysql://inpulse:SuperMotDePasseAI2025!@inpulse_db:3306/inpulse \
+    REDIS_URL=redis://inpulse_redis:6379/0 \
+    UVICORN_PORT=8000
 
-# Répertoire de travail de l'application
-WORKDIR /app
-
-# Copier les dépendances Python depuis le builder
-COPY --from=builder /usr/local /usr/local
-
-# Copier le code du backend
-COPY backend /app
-
-# Exposer le port FastAPI
 EXPOSE 8000
 
-# Commande de démarrage
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+# ------------------------------------------------------------
+# 🧪 Vérification de l’installation
+# ------------------------------------------------------------
+RUN python -m pip show fastapi >/dev/null || (echo "❌ FastAPI manquant !" && exit 1)
+RUN python -m pip show sqlalchemy >/dev/null || (echo "❌ SQLAlchemy manquant !" && exit 1)
+RUN python -m pip show xgboost >/dev/null || (echo "⚠️ XGBoost non détecté — facultatif pour le build" && true)
+
+# ------------------------------------------------------------
+# 🚀 Commande de démarrage
+# ------------------------------------------------------------
+CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

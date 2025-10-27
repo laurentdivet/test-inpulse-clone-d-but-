@@ -1,27 +1,56 @@
-version: "3.8"
+# ==============================================
+# 🐳 Docker Compose - Délice'Go Production Stack
+# Version stable v13.3
+# ----------------------------------------------
+# Services :
+#  - backend  : API FastAPI (Uvicorn)
+#  - db       : MySQL 8.0 (port exposé : 3307)
+# ----------------------------------------------
+# Notes :
+#  - Compatible avec Makefile.prod
+#  - Ne rentre pas en conflit avec ton MySQL local
+# ==============================================
+
 services:
   backend:
     build: .
+    container_name: delicego-backend
     command: uvicorn backend.main:app --host 0.0.0.0 --port 8000
-    volumes:
-      - .:/app
+    restart: always
     ports:
       - "8000:8000"
+    volumes:
+      - .:/app
     env_file:
       - .env
-    restart: always
+    depends_on:
+      - db
+    networks:
+      - delicego-net
 
   db:
     image: mysql:8.0
+    container_name: delicego-db
+    restart: always
     environment:
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
-      MYSQL_DATABASE: inpulse
-      MYSQL_USER: ${DB_USER}
-      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-SuperMotDePasseAI2025!}
+      MYSQL_DATABASE: ${DB_NAME:-inpulse}
+      MYSQL_USER: ${DB_USER:-inpulse}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-SuperMotDePasseAI2025!}
     ports:
-      - "3306:3306"
+      - "3307:3306"    # ✅ évite le conflit avec MySQL local
     volumes:
       - mysql_data:/var/lib/mysql
+    command:
+      --default-authentication-plugin=mysql_native_password
+      --max_connections=200
+      --sql-mode="STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION"
+    networks:
+      - delicego-net
 
 volumes:
   mysql_data:
+
+networks:
+  delicego-net:
+    driver: bridge

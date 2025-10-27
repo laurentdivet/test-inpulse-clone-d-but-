@@ -4,11 +4,7 @@
 ============================================================
 🧪 Test d’intégration : PipelineRun → SalesForecast → ForecastDetail
 ------------------------------------------------------------
-Vérifie le pipeline complet :
-1️⃣ Création d’un PipelineRun
-2️⃣ Création d’un SalesForecast
-3️⃣ Ajout de ForecastDetail (3 jours)
-4️⃣ Agrégation automatique (update_from_details)
+Corrigé ✅ (v11.0)
 ============================================================
 """
 
@@ -22,6 +18,9 @@ from backend.db import Base, get_engine
 from backend.models.pipeline_run import PipelineRun
 from backend.models.sales_forecast import SalesForecast
 from backend.models.forecast_detail import ForecastDetail
+from backend.models.menu_item import MenuItem
+from backend.models.store import Store
+
 
 # ============================================================
 # ⚙️ Setup base de test isolée et propre
@@ -29,32 +28,19 @@ from backend.models.forecast_detail import ForecastDetail
 
 @pytest.fixture(scope="module", autouse=True)
 def setup_database():
-    """
-    Initialise une base de test propre (inpulse_test) :
-    - Drop complet des tables et index existants
-    - Recréation propre de tous les modèles ORM
-    """
     test_db = os.getenv("DB_NAME_TEST", "inpulse_test")
     engine = get_engine(database=test_db)
 
     with engine.connect() as conn:
-        # 🔹 Supprimer les vues si elles existent
-        try:
-            conn.execute(sa.text("DROP VIEW IF EXISTS dashboard_forecasts_overview"))
-            conn.execute(sa.text("DROP VIEW IF EXISTS dashboard_suppliers_top5"))
-        except Exception:
-            pass
+        # Supprimer les vues si elles existent
+        for v in ["dashboard_forecasts_overview", "dashboard_suppliers_top5"]:
+            try:
+                conn.execute(sa.text(f"DROP VIEW IF EXISTS {v}"))
+            except Exception:
+                pass
 
-        # 🔹 Drop complet de toutes les tables (avec contraintes)
         Base.metadata.drop_all(engine, checkfirst=True)
 
-        # 🔹 Supprimer manuellement les index orphelins qui bloquent
-        try:
-            conn.execute(sa.text("DROP INDEX IF EXISTS ix_orders_store_id ON orders"))
-        except Exception:
-            pass
-
-    # 🔹 Recréation complète
     Base.metadata.create_all(engine, checkfirst=True)
     yield
     Base.metadata.drop_all(engine, checkfirst=True)
@@ -76,6 +62,12 @@ def session():
 
 def test_pipeline_end_to_end(session: Session):
     """Vérifie la cohérence complète du pipeline ORM."""
+
+    # 0️⃣ Données de référence
+    store = Store(name="Magasin Test", city="Bergerac")
+    menu_item = MenuItem(name="Sushi Mix", selling_price=12.5, cost_price=6.0)
+    session.add_all([store, menu_item])
+    session.commit()
 
     # 1️⃣ PipelineRun
     run = PipelineRun(run_type="nightly", status="running", triggered_by="pytest")
@@ -100,6 +92,8 @@ def test_pipeline_end_to_end(session: Session):
     for i in range(3):
         fd = ForecastDetail(
             sales_forecast_id=forecast.id,
+            store_id=store.id,
+            menu_item_id=menu_item.id,
             forecast_date=base_date + timedelta(days=i),
             predicted_qty=10 + 2 * i,
             predicted_revenue=100 + 10 * i,
@@ -124,9 +118,3 @@ def test_pipeline_end_to_end(session: Session):
     assert data["pipeline_run_id"] == run.id
 
     print("\n✅ Test PipelineRun → SalesForecast → ForecastDetail → Agrégation OK")
-
-
-# ============================================================
-# 🧹 Commande d’exécution
-# ============================================================
-# PYTHONPATH=. pytest -q backend/tests/test_pipeline_end_to_end.py -s
