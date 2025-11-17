@@ -2,43 +2,45 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-📦 Modèle : DeliverySlot (Délice’Go v10.3 Stable ✅)
+📦 Modèle : DeliverySlot (Délice’Go v14.x — FULL STABLE)
 ------------------------------------------------------------
-Représente un créneau de livraison pour les commandes clients.
+Créneau de livraison pour les commandes clients.
 
-Chaque créneau :
- - est défini par une date, une heure de début et de fin
- - limite le nombre de commandes (max_orders)
- - peut être associé à un store spécifique (store_id nullable)
- - est lié à plusieurs CustomerOrder
-
-Relations :
- - CustomerOrder (back_populates = delivery_slot)
- - Store         (back_populates = delivery_slots)
+Caractéristiques :
+ - date + heure de début + fin
+ - limite max_orders
+ - disponibilité dynamique
+ - lien avec un store (optionnel)
+ - lien avec CustomerOrder
 ============================================================
 """
 
 from __future__ import annotations
+
 from datetime import date, time, datetime
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
-from backend.db import Base
+
+# Base ORM unique
+from backend.core.database import Base
 
 
 class DeliverySlot(Base):
     """
-    Table : delivery_slots
-    ----------------------
-    Définit les créneaux de livraison disponibles pour les clients.
+    Représente un créneau de livraison disponible pour les commandes clients.
     """
 
     __tablename__ = "delivery_slots"
     __module__ = "backend.models.delivery_slot"
 
     __table_args__ = (
-        sa.UniqueConstraint("date", "start_time", "store_id", name="uq_deliveryslot_unique"),
+        sa.UniqueConstraint(
+            "date", "start_time", "store_id",
+            name="uq_deliveryslot_unique"
+        ),
         sa.Index("ix_deliveryslot_date", "date"),
         sa.Index("ix_deliveryslot_available", "available"),
         sa.Index("ix_deliveryslot_store_id", "store_id"),
@@ -50,47 +52,47 @@ class DeliverySlot(Base):
     )
 
     # ============================================================
-    # 🧱 Colonnes principales
+    # Colonnes principales
     # ============================================================
 
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique du créneau de livraison",
+        comment="Identifiant unique du créneau"
     )
 
     date: Mapped[date] = mapped_column(
         sa.Date,
         nullable=False,
         index=True,
-        comment="Date du créneau de livraison",
+        comment="Date du créneau"
     )
 
     start_time: Mapped[time] = mapped_column(
         sa.Time,
         nullable=False,
-        comment="Heure de début du créneau",
+        comment="Heure de début"
     )
 
     end_time: Mapped[time] = mapped_column(
         sa.Time,
         nullable=False,
-        comment="Heure de fin du créneau",
+        comment="Heure de fin"
     )
 
     max_orders: Mapped[int] = mapped_column(
         sa.Integer,
         nullable=False,
         server_default=text("10"),
-        comment="Nombre maximum de commandes pour ce créneau",
+        comment="Nombre maximum de commandes acceptées"
     )
 
     available: Mapped[bool] = mapped_column(
-        sa.Boolean,
+        mysql.TINYINT(1),
         nullable=False,
         server_default=text("1"),
-        comment="True si le créneau accepte encore des commandes",
+        comment="1 = disponible, 0 = complet"
     )
 
     store_id: Mapped[int | None] = mapped_column(
@@ -98,37 +100,34 @@ class DeliverySlot(Base):
         sa.ForeignKey("stores.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
-        comment="Magasin ou laboratoire associé au créneau",
+        comment="Magasin associé (facultatif)"
     )
 
     # ============================================================
-    # 🕓 Métadonnées
+    # Horodatages
     # ============================================================
 
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=False),
         nullable=False,
-        server_default=func.current_timestamp(),
-        comment="Date de création du créneau de livraison",
+        server_default=func.current_timestamp()
     )
 
     updated_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=False),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
-        onupdate=text("CURRENT_TIMESTAMP"),
-        comment="Date de dernière mise à jour du créneau de livraison",
+        onupdate=text("CURRENT_TIMESTAMP")
     )
 
     # ============================================================
-    # 🔗 Relations ORM
+    # Relations ORM
     # ============================================================
 
     store: Mapped["Store | None"] = relationship(
         "Store",
         back_populates="delivery_slots",
-        lazy="selectin",
-        doc="Magasin ou laboratoire associé au créneau de livraison.",
+        lazy="selectin"
     )
 
     customer_orders: Mapped[list["CustomerOrder"]] = relationship(
@@ -136,70 +135,70 @@ class DeliverySlot(Base):
         back_populates="delivery_slot",
         cascade="save-update, merge",
         passive_deletes=True,
-        lazy="selectin",
-        doc="Commandes clients liées à ce créneau de livraison.",
+        lazy="selectin"
     )
 
     # ============================================================
-    # ✅ Validations métier
+    # Validations métier
     # ============================================================
 
-    @validates("end_time", "start_time")
+    @validates("start_time", "end_time")
     def _validate_times(self, key: str, value: time) -> time:
-        """Assure que end_time > start_time (sauf si traversée minuit)."""
-        if key == "end_time" and value and self.start_time:
+        """Validation stricte : start_time < end_time."""
+        if key == "end_time" and value and getattr(self, "start_time", None):
             if value <= self.start_time:
                 raise ValueError("end_time doit être strictement après start_time")
-        if key == "start_time" and value and self.end_time:
+
+        if key == "start_time" and value and getattr(self, "end_time", None):
             if self.end_time <= value:
                 raise ValueError("end_time doit être strictement après start_time")
+
         return value
 
     @validates("max_orders")
     def _validate_max_orders(self, key: str, value: int) -> int:
-        if value is None or value < 0:
+        if value is None or int(value) < 0:
             raise ValueError("max_orders doit être >= 0")
-        return value
+        return int(value)
 
     # ============================================================
-    # ⚙️ Méthodes utilitaires
+    # Méthodes utilitaires
     # ============================================================
 
     def remaining_capacity(self) -> int:
-        """Retourne le nombre de places restantes pour ce créneau."""
-        current_orders = len(self.customer_orders or [])
-        return max(self.max_orders - current_orders, 0)
+        """Nombre de commandes pouvant encore être acceptées."""
+        current = len(self.customer_orders or [])
+        return max(self.max_orders - current, 0)
 
     def is_full(self) -> bool:
-        """Indique si le créneau est complet."""
+        """Retourne True si le créneau est plein."""
         return self.remaining_capacity() <= 0
 
     def update_availability(self) -> None:
-        """Met à jour la disponibilité en fonction du remplissage."""
+        """Met automatiquement à jour available en fonction du remplissage."""
         self.available = not self.is_full()
 
     # ============================================================
-    # 🧮 Sérialisation
+    # Sérialisation
     # ============================================================
 
     def as_dict(self) -> dict:
-        """Retourne une représentation JSON pour l’API publique."""
         return {
             "id": self.id,
-            "date": self.date.isoformat() if self.date else None,
-            "start_time": self.start_time.strftime("%H:%M") if self.start_time else None,
-            "end_time": self.end_time.strftime("%H:%M") if self.end_time else None,
+            "date": self.date.isoformat(),
+            "start_time": self.start_time.strftime("%H:%M"),
+            "end_time": self.end_time.strftime("%H:%M"),
             "max_orders": self.max_orders,
             "available": bool(self.available),
             "remaining_capacity": self.remaining_capacity(),
             "store_id": self.store_id,
-            "store_name": getattr(self.store, "name", None) if self.store else None,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+            "store_name": getattr(self.store, "name", None),
+            "created_at": self.created_at.isoformat(),
+            "updated_at": self.updated_at.isoformat(),
         }
 
     # ============================================================
-    # 🧾 Représentation lisible
+    # Représentation lisible
     # ============================================================
 
     def __repr__(self) -> str:

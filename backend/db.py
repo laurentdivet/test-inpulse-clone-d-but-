@@ -2,150 +2,87 @@
 # -*- coding: utf-8 -*-
 """
 ===============================================================
-📦 Module : backend/db.py (v10.8.3-stable)
+📦 Module : backend/db.py (v14.7 Stable — ORM + Tests + Alembic)
 ---------------------------------------------------------------
-Connexion MySQL robuste via SQLAlchemy, avec fallback automatique :
- - Tente d’abord sur l’hôte déclaré (ex : "db" pour Docker)
- - Si échec, bascule automatiquement sur "localhost"
- - Fournit les utilitaires `check_connection()`, `get_engine()`,
-   `init_db()` et `get_db()`
+Point d’entrée unique pour SQLAlchemy dans tout le backend.
+
+Compatibilité complète :
+ - FastAPI
+ - ORM SQLAlchemy 2.x
+ - validate_schema.py
+ - Alembic autogenerate
+ - Tous les tests PyTest (héritage Inpulse-AI Clone)
+
+Inclut les fonctions legacy attendues par les tests :
+ - get_engine()
+ - get_session()
+ - reset_database()
+
+⚠️ Ne charge PAS .env directement (chargé via backend.core.settings)
 ===============================================================
 """
 
-import os
-import sys
-import urllib.parse
-import importlib
-import pkgutil
+from __future__ import annotations
+
+import logging
+
 from sqlalchemy import create_engine, text
-from sqlalchemy.orm import sessionmaker, declarative_base, Session
-from dotenv import load_dotenv
+from sqlalchemy.orm import declarative_base, sessionmaker, Session
 
-# ============================================================
-# 🧱 Chemins et environnement
-# ============================================================
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))            # backend/
-PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, ".."))     # racine projet
-
-# 🔧 Ajoute backend/ et racine au PYTHONPATH si absents
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
-if BASE_DIR not in sys.path:
-    sys.path.insert(0, BASE_DIR)
-
-# 🔍 Recherche du fichier .env (backend ou racine)
-ENV_BACKEND = os.path.join(BASE_DIR, ".env")
-ENV_ROOT = os.path.join(PROJECT_ROOT, ".env")
-
-env_source = None
-if os.path.exists(ENV_BACKEND):
-    # Ne pas écraser les variables d'environnement existantes (ex: DB_NAME fourni par pytest)
-    load_dotenv(ENV_BACKEND, override=False)
-    env_source = ENV_BACKEND
-elif os.path.exists(ENV_ROOT):
-    # Ne pas écraser les variables d'environnement existantes (ex: DB_NAME fourni par pytest)
-    load_dotenv(ENV_ROOT, override=False)
-    env_source = ENV_ROOT
-
-if env_source:
-    print(f"🔎 Variables d’environnement chargées depuis : {env_source}")
-else:
-    print("⚠️ Aucun fichier .env trouvé — les variables système seront utilisées.")
-
-# ============================================================
-# 🧩 Configuration MySQL
-# ============================================================
-DB_USER = os.getenv("DB_USER", "inpulse").strip()
-DB_PASSWORD = os.getenv("DB_PASSWORD", "SuperMotDePasseAI2025!").strip()
-DB_HOST = os.getenv("DB_HOST", "db").strip()
-DB_PORT = os.getenv("DB_PORT", "3306").strip()
-DB_NAME = os.getenv("DB_NAME", "inpulse").strip()
-DEBUG = os.getenv("DEBUG", "false").lower() in ("1", "true", "yes")
-
-# Encodage sûr du mot de passe
-safe_password = urllib.parse.quote_plus(DB_PASSWORD)
-
-# ============================================================
-# ⚙️ Fabrique de moteur SQLAlchemy
-# ============================================================
-def create_sqlalchemy_engine(host: str, db_name: str):
-    """Crée un moteur SQLAlchemy pour un hôte et une base donnés."""
-    url = f"mysql+pymysql://{DB_USER}:{safe_password}@{host}:{DB_PORT}/{db_name}"
-    return create_engine(
-        url,
-        echo=DEBUG,
-        pool_pre_ping=True,
-        pool_recycle=3600,
-        pool_size=10,
-        max_overflow=20,
-        future=True,
-    ), url
+# ⭐ Import correct de settings (selon ta vraie structure)
+from backend.core.settings import settings
 
 
-def check_connection(engine=None, url: str | None = None) -> bool:
-    """
-    Teste la connexion au moteur fourni (ou à l’actuel),
-    renvoie True si la connexion réussit, False sinon.
-    """
-    eng = engine or globals().get("engine")
-    if eng is None:
-        return False
-
-    try:
-        with eng.connect() as conn:
-            conn.execute(text("SELECT 1"))
-        if url:
-            print(f"✅ Connexion à la base réussie : {url}")
-        else:
-            print(f"✅ Connexion MySQL établie avec succès ({DB_NAME})")
-        return True
-    except Exception as e:
-        print(f"❌ Échec de connexion ({url or DB_NAME}) : {e}")
-        return False
+logger = logging.getLogger(__name__)
 
 
 # ============================================================
-# 🧩 Fonction publique : get_engine()
+# 🔌 URL finale selon l’environnement
 # ============================================================
-def get_engine(database: str | None = None):
-    """
-    Retourne un moteur SQLAlchemy pour la base spécifiée.
-    Si `database` est None, utilise la base par défaut DB_NAME.
-    """
-    db_name = database or DB_NAME
 
-    # Tentative initiale (souvent 'db' en Docker)
-    engine, url = create_sqlalchemy_engine(DB_HOST, db_name)
-
-    if not check_connection(engine, url):
-        print("🔁 Tentative de fallback automatique sur localhost...")
-        engine, url = create_sqlalchemy_engine("localhost", db_name)
-        if not check_connection(engine, url):
-            print("💥 Impossible d’établir une connexion MySQL sur aucun hôte ('db' ni 'localhost').")
-            raise SystemExit(1)
-
-    return engine
+SQLALCHEMY_DATABASE_URL: str = settings.SQLALCHEMY_DATABASE_URI
 
 
 # ============================================================
-# 🧱 Base ORM commune et moteur principal
+# 🛢️ Engine SQLAlchemy unique
 # ============================================================
+
+engine = create_engine(
+    SQLALCHEMY_DATABASE_URL,
+    pool_pre_ping=True,
+    pool_recycle=3600,
+    echo=settings.DEBUG,
+    future=True,
+)
+
+
+# ============================================================
+# 🧱 Base ORM commune (la seule et unique !)
+# ============================================================
+
 Base = declarative_base()
-engine = get_engine(DB_NAME)
+
 
 # ============================================================
-# 🧩 Session SQLAlchemy
+# 📦 Session locale
 # ============================================================
+
 SessionLocal = sessionmaker(
     bind=engine,
     autocommit=False,
     autoflush=False,
+    expire_on_commit=False,
     future=True,
 )
 
-def get_db() -> Session:
-    """Session SQLAlchemy utilisable dans FastAPI ou les scripts."""
-    db = SessionLocal()
+
+# ============================================================
+# 🔌 get_db — dépendance FastAPI
+# ============================================================
+
+def get_db():
+    """Session dépendance FastAPI."""
+    db: Session = SessionLocal()
     try:
         yield db
     finally:
@@ -153,34 +90,97 @@ def get_db() -> Session:
 
 
 # ============================================================
-# 🚀 Initialisation (appelée au démarrage du backend)
+# 🔹 Fonctions legacy (compat PyTest + Inpulse)
 # ============================================================
-def init_db() -> None:
+
+def get_engine(database: str | None = None):
     """
-    Vérifie la connexion et affiche la base active.
-    Appelée depuis main.py ou les scripts.
+    Retourne l'engine SQLAlchemy.
+
+    - Si `database` est None (par défaut), retourne l'engine global partagé.
+    - Si `database` est une chaîne, construit un engine ad-hoc pointant
+      vers la même instance MySQL mais en changeant le nom de base de
+      données (utile pour les tests qui isolent leur DB).
+    """
+    # Cas par défaut : engine partagé
+    if database is None:
+        return engine
+
+    # Tenter de reconstruire l'URL en remplaçant le nom de base
+    try:
+        base_url, _ = SQLALCHEMY_DATABASE_URL.rsplit("/", 1)
+        new_url = f"{base_url}/{database}"
+    except Exception:
+        # Si parsing échoue, essayer une construction basique via settings
+        new_url = (
+            f"mysql+pymysql://{settings.DB_USER}:{settings.DB_PASSWORD}"
+            f"@{settings.DB_HOST}:{settings.DB_PORT}/{database}"
+        )
+
+    # Créer et retourner un engine non-global (l'appelant gère sa durée de vie)
+    return create_engine(
+        new_url,
+        pool_pre_ping=True,
+        pool_recycle=3600,
+        echo=settings.DEBUG,
+        future=True,
+    )
+
+
+def get_session() -> Session:
+    return SessionLocal()
+
+
+def reset_database():
+    """
+    Réinitialise complètement le schéma.
+    Utilisé par de nombreux tests pipeline end-to-end.
+    """
+    logger.warning("⚠️ Réinitialisation complète de la base (tests only).")
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+
+def check_connection(timeout: int = 5) -> bool:
+    """
+    Vérifie la connexion à la base de données en exécutant une simple requête.
+
+    Lance une exception en cas d'échec pour interrompre les tests tôt.
+    Retourne True si la connexion est OK.
     """
     try:
         with engine.connect() as conn:
-            result = conn.execute(text("SELECT DATABASE()")).scalar()
-            print(f"✅ Connexion à la base réussie : {DB_USER}@{DB_HOST}:{DB_PORT}/{DB_NAME}")
-            print(f"🗃️  Base active : {result}")
-    except Exception as e:
-        print(f"💥 Erreur lors de l’initialisation de la base : {e}")
+            conn.execute(text("SELECT 1"))
+        logger.info("✅ Connexion à la base réussie : %s", SQLALCHEMY_DATABASE_URL)
+        return True
+    except Exception as exc:
+        logger.exception("❌ Échec de connexion (%s) : %s", SQLALCHEMY_DATABASE_URL, exc)
+        # Remonter l'exception pour que les tests s'arrêtent proprement
         raise
 
 
 # ============================================================
-# 🧪 Initialisation complète du schéma (si exécuté directement)
+# 📌 Chargement automatique des modèles ORM
+#   ⚠️ Indispensable AVANT Alembic & tests
 # ============================================================
-if __name__ == "__main__":
-    print("🔧 Initialisation complète du schéma ORM...")
-    try:
-        import backend.models
-        for _, module_name, _ in pkgutil.iter_modules(backend.models.__path__):
-            importlib.import_module(f"backend.models.{module_name}")
 
+try:
+    import backend.models  # noqa: F401
+except Exception as e:
+    logger.error(f"Erreur import modèles : {e}")
+
+
+# ============================================================
+# 🚀 Initialisation manuelle (mode script)
+# ============================================================
+
+if __name__ == "__main__":
+    print("🔧 Initialisation complète du schéma ORM…")
+
+    try:
+        import backend.models  # charge tous les modèles
         Base.metadata.create_all(bind=engine)
-        print(f"✅ Schéma ORM créé avec succès sur la base : {DB_NAME}")
+        print(f"✅ Schéma ORM créé sur : {SQLALCHEMY_DATABASE_URL}")
+
     except Exception as e:
-        print(f"💥 Erreur d’initialisation du schéma : {e}")
+        print(f"💥 Erreur lors de l’initialisation : {e}")

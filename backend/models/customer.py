@@ -1,37 +1,38 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+
 """
 ============================================================
-👤 Modèle : Customer (Délice’Go v11.0 Stable ✅)
+👤 Modèle ORM : Customer – Délice’Go v14.3 FULL STABLE
 ------------------------------------------------------------
-Représente un client (particulier ou professionnel).
-Permet d’historiser ses commandes internes (magasin/labo)
-et externes (e-commerce), pour analyse et CRM.
+Client interne/externe (CRM + commandes e-commerce).
 
-Fonctionnalités :
- - Historique des commandes
- - Total cumulé des dépenses
- - Date de dernière commande
- - Statut actif/inactif
+Inclut :
+ - Commandes internes (Order)
+ - Commandes e-commerce (CustomerOrder)
+ - Total dépensé
+ - Dernière commande
+ - Nom complet auto-généré
 ============================================================
 """
 
 from __future__ import annotations
 from datetime import datetime
+from typing import TYPE_CHECKING
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from backend.db import Base
+from sqlalchemy.sql import func, text
+
+from backend.core.database import Base
+
+if TYPE_CHECKING:
+    from backend.models.order import Order
+    from backend.models.customer_order import CustomerOrder
 
 
 class Customer(Base):
-    """
-    Table : customers
-    -----------------
-    Représente un client unique du système Délice’Go (CRM + ventes).
-    """
-
     __tablename__ = "customers"
     __module__ = "backend.models.customer"
 
@@ -49,7 +50,7 @@ class Customer(Base):
     )
 
     # ============================================================
-    # 🧱 Colonnes principales
+    # Colonnes principales
     # ============================================================
 
     id: Mapped[int] = mapped_column(
@@ -74,142 +75,138 @@ class Customer(Base):
     name: Mapped[str | None] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Nom complet (facultatif, utile pour la recherche plein texte)",
+        comment="Nom complet formaté (optionnel)",
     )
 
     email: Mapped[str | None] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
-        nullable=True,  # autorisé si commande sans email
+        nullable=True,
         unique=True,
-        comment="Adresse e-mail unique du client (NULL si non communiquée)",
+        comment="Adresse email unique (peut être NULL pour clients internes)",
     )
 
     phone: Mapped[str | None] = mapped_column(
         sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Numéro de téléphone du client",
+        comment="Numéro de téléphone",
     )
 
     city: Mapped[str | None] = mapped_column(
         sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Ville du client",
+        comment="Ville",
     )
 
     country: Mapped[str] = mapped_column(
         sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=False,
         server_default=text("'France'"),
-        comment="Pays du client",
+        comment="Pays",
     )
 
     is_active: Mapped[bool] = mapped_column(
         mysql.TINYINT(1),
         nullable=False,
         server_default=text("1"),
-        comment="Client actif (1) ou inactif (0)",
+        comment="1 = actif, 0 = inactif",
     )
 
     created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(),
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Date de création du client dans le système",
     )
 
     updated_at: Mapped[datetime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
-        comment="Date de dernière mise à jour du profil client",
     )
 
     # ============================================================
-    # 🔗 Relations ORM
+    # Relations ORM
     # ============================================================
 
-    # --- Commandes internes (magasin / laboratoire) ---
     orders: Mapped[list["Order"]] = relationship(
         "Order",
         back_populates="customer",
-        cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Commandes internes (magasin/labo) liées à ce client.",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        doc="Commandes internes (magasin, laboratoire)",
     )
 
-    # --- Commandes e-commerce (frontend public) ---
     customer_orders: Mapped[list["CustomerOrder"]] = relationship(
         "CustomerOrder",
         back_populates="customer",
-        cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Commandes e-commerce passées par ce client (via API publique).",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        doc="Commandes e-commerce",
     )
 
     # ============================================================
-    # ⚙️ Méthodes utilitaires
+    # Méthodes utilitaires
     # ============================================================
 
     def total_spent(self) -> float:
-        """Retourne le total dépensé (ventes internes + e-commerce)."""
+        """Montant total dépensé sur tous les canaux."""
         try:
-            total_internal = sum(float(o.total_amount or 0.0) for o in (self.orders or []))
-            total_external = sum(float(o.total_amount or 0.0) for o in (self.customer_orders or []))
-            return round(total_internal + total_external, 2)
+            t1 = sum(float(o.total_amount or 0) for o in (self.orders or []))
+            t2 = sum(float(o.total_amount or 0) for o in (self.customer_orders or []))
+            return round(t1 + t2, 2)
         except Exception:
             return 0.0
 
     def last_order_date(self) -> datetime | None:
-        """Retourne la date de la dernière commande (toutes sources confondues)."""
+        """Retourne la date de la dernière commande."""
         try:
-            dates: list[datetime] = []
+            dates = []
             if self.orders:
-                dates.extend([o.created_at for o in self.orders if o.created_at])
+                dates += [o.created_at for o in self.orders if o.created_at]
             if self.customer_orders:
-                dates.extend([o.created_at for o in self.customer_orders if o.created_at])
+                dates += [o.created_at for o in self.customer_orders if o.created_at]
             return max(dates) if dates else None
         except Exception:
             return None
 
     def ensure_full_name(self) -> None:
-        """Complète automatiquement `name` = 'Prénom Nom' si absent."""
+        """Construit automatiquement `name` si vide."""
+        full = f"{self.first_name} {self.last_name}".strip()
         if not self.name:
-            fn = (self.first_name or "").strip()
-            ln = (self.last_name or "").strip()
-            full = f"{fn} {ln}".strip()
             self.name = full or None
 
     # ============================================================
-    # 🧮 Sérialisation
+    # Sérialisation
     # ============================================================
 
     def as_dict(self) -> dict:
-        """Retourne la représentation JSON simplifiée pour API / dashboard."""
-        full_name = self.name or f"{self.first_name} {self.last_name}".strip()
-        last_date = self.last_order_date()
+        last = self.last_order_date()
+        full = self.name or f"{self.first_name} {self.last_name}".strip()
+
         return {
             "id": self.id,
             "first_name": self.first_name,
             "last_name": self.last_name,
-            "name": full_name,
+            "name": full,
             "email": self.email,
             "phone": self.phone,
             "city": self.city,
             "country": self.country,
             "is_active": bool(self.is_active),
             "total_spent": self.total_spent(),
-            "last_order_date": last_date.isoformat() if last_date else None,
+            "last_order_date": last.isoformat() if last else None,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
     # ============================================================
-    # 🧾 Représentation lisible
+    # Représentation lisible
     # ============================================================
 
     def __repr__(self) -> str:
-        full_name = self.name or f"{self.first_name} {self.last_name}".strip()
+        full = self.name or f"{self.first_name} {self.last_name}".strip()
         return (
-            f"<Customer(id={self.id}, name='{full_name}', "
+            f"<Customer(id={self.id}, name='{full}', "
             f"email='{self.email}', city='{self.city}', active={self.is_active})>"
         )

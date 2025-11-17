@@ -1,39 +1,40 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-============================================================
-🏭 Modèle : Supplier (Délice’Go v10.3 Stable ✅)
-------------------------------------------------------------
-Représente un fournisseur (ex : Maraîcher Paris, Boucherie Rungis...).
+Modèle : Supplier (Délice’Go v14.x Stable)
+-----------------------------------------
+Représente un fournisseur (matières premières, emballages, boissons…).
 
-Chaque fournisseur peut fournir :
- - des ingrédients (Ingredient)
- - des produits finis (MenuItem)
- - des commandes (SupplierOrder)
- - des achats historiques (Purchase)
- - des lignes tarifaires (SupplierItem)
-
-Utilisé dans :
- - le module Achats
- - la gestion des coûts matières
- - les dashboards fournisseurs
-============================================================
+Relations :
+ - SupplierItem (produits)
+ - Ingredient
+ - MenuItem
+ - Purchase (achats)
+ - SupplierOrder (commandes fournisseurs)
 """
 
 from __future__ import annotations
+from typing import TYPE_CHECKING
+from datetime import datetime
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from backend.db import Base
+
+# Base ORM unique du projet
+from backend.core.database import Base
+
+if TYPE_CHECKING:
+    from backend.models.supplier_item import SupplierItem
+    from backend.models.ingredient import Ingredient
+    from backend.models.menu_item import MenuItem
+    from backend.models.purchase import Purchase
+    from backend.models.supplier_order import SupplierOrder
 
 
 class Supplier(Base):
-    """
-    Table : suppliers
-    -----------------
-    Représente un fournisseur partenaire (alimentaire, emballage, etc.).
-    """
+    """Fournisseur Délice’Go (matières premières, emballages, boissons…)."""
 
     __tablename__ = "suppliers"
     __module__ = "backend.models.supplier"
@@ -50,150 +51,141 @@ class Supplier(Base):
     )
 
     # ============================================================
-    # 🧱 Colonnes principales
+    # Identité
     # ============================================================
 
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique du fournisseur",
+        comment="ID unique du fournisseur",
     )
 
     name: Mapped[str] = mapped_column(
-        sa.String(255),
+        sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=False,
         unique=True,
-        comment="Nom commercial du fournisseur (ex : Maraîcher Paris)",
+        comment="Nom commercial du fournisseur",
     )
 
     contact_name: Mapped[str | None] = mapped_column(
-        sa.String(255),
+        sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Nom du contact principal chez le fournisseur",
     )
 
     email: Mapped[str | None] = mapped_column(
-        sa.String(255),
+        sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Adresse e-mail principale du fournisseur",
     )
 
     phone: Mapped[str | None] = mapped_column(
-        sa.String(50),
+        sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Numéro de téléphone du fournisseur",
     )
 
+    # ============================================================
+    # Localisation
+    # ============================================================
+
     address: Mapped[str | None] = mapped_column(
-        sa.String(255),
+        sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Adresse postale complète du fournisseur",
     )
 
     postal_code: Mapped[str | None] = mapped_column(
-        sa.String(20),
+        sa.String(20, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Code postal du fournisseur",
     )
 
     city: Mapped[str | None] = mapped_column(
-        sa.String(100),
+        sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        index=True,
-        comment="Ville du fournisseur",
+        comment="Ville",
     )
 
     country: Mapped[str] = mapped_column(
-        sa.String(100),
+        sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=False,
         server_default=text("'France'"),
-        comment="Pays du fournisseur (par défaut France)",
     )
 
+    # ============================================================
+    # Légal & statut
+    # ============================================================
+
     siret: Mapped[str | None] = mapped_column(
-        sa.String(20),
+        sa.String(20, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Numéro SIRET du fournisseur (identifiant légal en France)",
     )
 
     is_active: Mapped[bool] = mapped_column(
         mysql.TINYINT(1),
         nullable=False,
         server_default=text("1"),
-        comment="Indique si le fournisseur est actif (1) ou désactivé (0)",
-    )
-
-    created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
-        nullable=False,
-        server_default=func.current_timestamp(),
-        comment="Date de création de l’enregistrement fournisseur",
-    )
-
-    updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
-        nullable=False,
-        server_default=text("CURRENT_TIMESTAMP"),
-        onupdate=text("CURRENT_TIMESTAMP"),
-        comment="Date de dernière mise à jour du fournisseur",
+        comment="1 = actif, 0 = désactivé",
     )
 
     # ============================================================
-    # 🔗 Relations ORM
+    # Horodatage
+    # ============================================================
+
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
+        nullable=False,
+        server_default=func.current_timestamp(),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
+    )
+
+    # ============================================================
+    # Relations ORM
     # ============================================================
 
     supplier_items: Mapped[list["SupplierItem"]] = relationship(
         "SupplierItem",
         back_populates="supplier",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
-        doc="Articles proposés par le fournisseur (prix, conditionnement, etc.)",
+        cascade="save-update, merge",
+        doc="Articles proposés par ce fournisseur",
     )
 
     ingredients: Mapped[list["Ingredient"]] = relationship(
         "Ingredient",
         back_populates="supplier",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
-        doc="Ingrédients fournis par ce fournisseur.",
+        cascade="save-update, merge",
     )
 
     menu_items: Mapped[list["MenuItem"]] = relationship(
         "MenuItem",
         back_populates="supplier",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
-        doc="Produits finis (menus, plats, boissons) liés à ce fournisseur.",
+        cascade="save-update, merge",
     )
 
     purchases: Mapped[list["Purchase"]] = relationship(
         "Purchase",
         back_populates="supplier",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
-        doc="Achats effectués auprès de ce fournisseur (historique).",
+        cascade="save-update, merge",
     )
 
     supplier_orders: Mapped[list["SupplierOrder"]] = relationship(
         "SupplierOrder",
         back_populates="supplier",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
-        doc="Commandes fournisseurs enregistrées dans le système.",
+        cascade="save-update, merge",
     )
 
     # ============================================================
-    # ⚙️ Méthodes utilitaires
+    # Utilitaires
     # ============================================================
 
     def as_dict(self) -> dict:
-        """Retourne une représentation JSON complète du fournisseur."""
         return {
             "id": self.id,
             "name": self.name,
@@ -206,17 +198,12 @@ class Supplier(Base):
             "country": self.country,
             "siret": self.siret,
             "is_active": bool(self.is_active),
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+            "created_at": self.created_at.isoformat(),
+            "updated_at": self.updated_at.isoformat(),
         }
 
-    # ============================================================
-    # 🧾 Représentation lisible
-    # ============================================================
-
     def __repr__(self) -> str:
-        """Affichage lisible pour debug et logs."""
         return (
             f"<Supplier(id={self.id}, name='{self.name}', "
-            f"city='{self.city}', active={self.is_active})>"
+            f"city='{self.city}', active={bool(self.is_active)})>"
         )

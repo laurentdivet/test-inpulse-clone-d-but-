@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.db import Base
+from backend.core.database import Base
 
 
 # ============================================================

@@ -175,10 +175,9 @@ def forecast_sales(horizon: int = 7, dataset_path: str | None = None) -> list[di
         forecast_head = SalesForecast(
             date=datetime.utcnow().date(),
             forecast_horizon=horizon,
-            predicted_qty=sum(f["predicted_sales"] for f in forecasts),
-            model_version="xgb_v1",
-            store_id=1,
-            menu_item_id=1,
+            predicted_quantity=sum(f["predicted_sales"] for f in forecasts),
+            store_id=None,
+            menu_item_id=None,
         )
         # Supprimer le doublon avant d'insérer (idempotence)
         db.execute(text("""
@@ -187,24 +186,18 @@ def forecast_sales(horizon: int = 7, dataset_path: str | None = None) -> list[di
         """))
         db.commit()
 
-        db.add(forecast_head)
-        db.flush()
-
-        rows = [
-            {
-                "forecast_id": forecast_head.id,
-                "forecast_date": f["date"],
-                "predicted_qty": f["predicted_sales"],
-                "forecast_horizon": horizon,
-                "model_version": "xgb_v1",
-                "store_id": 1,
-                "menu_item_id": 1,
-            }
-            for f in forecasts
-        ]
-        db.execute(insert(ForecastDetail), rows)
+        for i, f in enumerate(forecasts):
+            forecast_entry = SalesForecast(
+                date=f["date"],
+                forecast_horizon=horizon,
+                predicted_quantity=f["predicted_sales"],
+                store_id=None,
+                menu_item_id=None,
+            )
+            db.add(forecast_entry)
+        
         db.commit()
-        print(f"💾 {len(rows)} lignes ForecastDetail insérées (forecast_id={forecast_head.id})")
+        print(f"💾 {len(forecasts)} lignes SalesForecast insérées")
     except Exception as e:
         db.rollback()
         print(f"❌ Erreur d’insertion DB : {e}")

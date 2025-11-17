@@ -1,161 +1,149 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-============================================================
-📦 backend/models/__init__.py  (Délice’Go v11.0 Stable ✅)
-------------------------------------------------------------
-Centralisation et enregistrement des modèles SQLAlchemy
-pour le backend Délice’Go (ex Inpulse-AI Clone).
+Chargement centralisé de tous les modèles ORM – Délice’Go v14.x Stable
 
-🎯 Objectifs :
- - Charger tous les modèles ORM dans un registre unique (Base.metadata)
- - Éviter les doublons et les imports circulaires
- - Servir de point d’entrée fiable pour :
-    • Alembic (migrations)
-    • validate_schema.py
-    • scripts du pipeline, dashboards et API REST
-------------------------------------------------------------
-Nouveautés v11.0 :
- - Ajout des vues analytiques :
-     • ForecastVsActualView
-     • ForecastVsActualSummary
-============================================================
+Objectifs :
+ - Assurer que tous les modèles sont visibles par Alembic
+ - Garantir une seule Base SQLAlchemy
+ - Éviter tout import circulaire
+ - Ne PAS charger les vues SQL (elles ne doivent jamais être des modèles ORM)
 """
 
 from __future__ import annotations
 import logging
 from sqlalchemy.orm import configure_mappers
-from backend.db import Base
+
+# ⚠️ La seule source valide pour Base
+from backend.core.database import Base
 
 logger = logging.getLogger(__name__)
 
 # ============================================================
-# ⚙️ IMPORTS STRUCTURÉS ET ORDONNÉS
+# STORES
 # ============================================================
+from backend.models.store import Store
 
-# --- Utilisateurs & pipeline ---
+# ============================================================
+# UTILISATEURS / PIPELINE
+# ============================================================
 from backend.models.user import User
 from backend.models.pipeline_run import PipelineRun
 
-# --- Points de vente ---
-from backend.models.store import Store
-
-# --- Clients, commandes internes & ventes ---
-from backend.models.customer import Customer
-from backend.models.order import Order
-from backend.models.order_item import OrderItem
-from backend.models.sale import Sale
-
-# --- Prévisions de ventes (prévisions & détails) ---
-try:
-    from backend.models.sales_forecast import SalesForecast
-    from backend.models.forecast_detail import ForecastDetail
-except ImportError as e:
-    logger.warning(f"⚠️ Import partiel des modèles de prévision ignoré : {e}")
-    SalesForecast = None
-    ForecastDetail = None
-
-# --- Produits, recettes & ingrédients ---
-from backend.models.ingredient import Ingredient
-from backend.models.menu_item import MenuItem
-from backend.models.recipe import Recipe
-from backend.models.recipe_ingredient import RecipeIngredient
-
-# --- Inventaire & production ---
+# ============================================================
+# INVENTAIRE
+# ============================================================
 from backend.models.inventory_item import InventoryItem
-from backend.models.stock_movement import StockMovement
 from backend.models.inventory_audit_log import InventoryAuditLog
-from backend.models.production import ProductionBatch, BOM, BOMItem
+from backend.models.stock_movement import StockMovement
 
-# --- Fournisseurs & achats ---
+# ============================================================
+# FOURNISSEURS & ACHATS
+# ============================================================
 from backend.models.supplier import Supplier
 from backend.models.supplier_item import SupplierItem
 from backend.models.supplier_order import SupplierOrder
 from backend.models.purchase import Purchase
 
-# --- Données météo ---
-from backend.models.weather_data import WeatherData
+# ============================================================
+# PRODUITS / INGREDIENTS / RECETTES
+# ============================================================
+from backend.models.menu_item import MenuItem
+from backend.models.ingredient import Ingredient
+from backend.models.recipe import Recipe
+from backend.models.recipe_ingredient import RecipeIngredient
 
-# --- Monitoring & alertes ---
-from backend.models.alert_log import AlertLog
+# ============================================================
+# PRODUCTION / BOM
+# ============================================================
+from backend.models.production_batch import ProductionBatch
+from backend.models.bom import BOM
+from backend.models.bom_item import BOMItem
 
-# --- Espace client (API publique / e-commerce) ---
+# ============================================================
+# COMMANDES (internes + externes)
+# ============================================================
+from backend.models.customer import Customer
+from backend.models.order import Order
+from backend.models.order_item import OrderItem
+from backend.models.sale import Sale
 from backend.models.customer_order import CustomerOrder
 from backend.models.customer_order_item import CustomerOrderItem
+
+# ============================================================
+# LIVRAISONS
+# ============================================================
 from backend.models.delivery_slot import DeliverySlot
 
-# --- Vues analytiques (lecture seule, SQL Views) ---
-from backend.models.forecast_vs_actual_view import ForecastVsActualView
-from backend.models.forecast_vs_actual_summary import ForecastVsActualSummary
+# ============================================================
+# PRÉVISIONS
+# ============================================================
+from backend.models.sales_forecast import SalesForecast
+from backend.models.forecast_detail import ForecastDetail
 
+# ⚠️ IMPORTANT :
+# Ces deux fichiers NE DOIVENT PAS être importés ici.
+# Ce sont des vues SQL créées dans backend/sql/views/.
+# Elles ne sont pas des tables ORM.
+# Si tu les importes → Alembic casse, migrations vides.
+#
+# from backend.models.forecast_vs_actual_view import ForecastVsActualView
+# from backend.models.forecast_vs_actual_summary import ForecastVsActualSummary
 
 # ============================================================
-# 🔧 FINALISATION DES MAPPINGS ORM
+# MÉTÉO
 # ============================================================
-# Important : doit être exécuté après TOUS les imports ORM
-try:
-    configure_mappers()
-    logger.info("✅ Mappings ORM finalisés avec succès.")
-except Exception as e:
-    logger.warning(f"⚠️ Erreur lors de la configuration des mappers : {e}")
-
+from backend.models.weather_data import WeatherData
 
 # ============================================================
-# 🧩 EXPORT GLOBAL DES MODÈLES
+# ALERTES
+# ============================================================
+from backend.models.alert_log import AlertLog
+
+# ============================================================
+# __all__ – Nécessaire pour les tests
 # ============================================================
 __all__ = [
-    # Base
-    "Base",
-
-    # Utilisateurs & pipeline
-    "User",
-    "PipelineRun",
-
-    # Points de vente
+    # Stores
     "Store",
 
-    # Clients, commandes internes & ventes
-    "Customer",
-    "Order",
-    "OrderItem",
-    "Sale",
+    # Users / pipeline
+    "User", "PipelineRun",
 
-    # Prévisions (facultatives si module désactivé)
-    "SalesForecast",
-    "ForecastDetail",
+    # Inventory
+    "InventoryItem", "InventoryAuditLog", "StockMovement",
 
-    # Produits & recettes
-    "Ingredient",
-    "MenuItem",
-    "Recipe",
-    "RecipeIngredient",
+    # Suppliers
+    "Supplier", "SupplierItem", "SupplierOrder", "Purchase",
 
-    # Inventaire & production
-    "InventoryItem",
-    "StockMovement",
-    "InventoryAuditLog",
-    "ProductionBatch",
-    "BOM",
-    "BOMItem",
+    # Menu & recipes
+    "MenuItem", "Ingredient", "Recipe", "RecipeIngredient",
 
-    # Fournisseurs & achats
-    "Supplier",
-    "SupplierItem",
-    "SupplierOrder",
-    "Purchase",
+    # Production & BOM
+    "ProductionBatch", "BOM", "BOMItem",
 
-    # Données météo
-    "WeatherData",
+    # Orders
+    "Customer", "Order", "OrderItem", "Sale",
+    "CustomerOrder", "CustomerOrderItem",
 
-    # Monitoring & alertes
-    "AlertLog",
-
-    # Espace client
-    "CustomerOrder",
-    "CustomerOrderItem",
+    # Delivery
     "DeliverySlot",
 
-    # Vues analytiques (lecture seule)
-    "ForecastVsActualView",
-    "ForecastVsActualSummary",
+    # Forecast
+    "SalesForecast", "ForecastDetail",
+
+    # Weather
+    "WeatherData",
+
+    # Alerts
+    "AlertLog",
 ]
+
+# ============================================================
+# Finalisation des mappers – indispensable
+# ============================================================
+try:
+    configure_mappers()
+except Exception as e:
+    logger.error(f"❌ Erreur lors du configure_mappers() : {e}")
+    raise

@@ -33,9 +33,10 @@ def setup_database():
 
     with engine.connect() as conn:
         # Supprimer les vues si elles existent
-        for v in ["dashboard_forecasts_overview", "dashboard_suppliers_top5"]:
+        for v in ["dashboard_forecasts_overview", "dashboard_suppliers_top5", "forecast_vs_actual_summary", "forecast_vs_actual_view"]:
             try:
                 conn.execute(sa.text(f"DROP VIEW IF EXISTS {v}"))
+                conn.commit()
             except Exception:
                 pass
 

@@ -2,16 +2,17 @@
 # -*- coding: utf-8 -*-
 """
 ==============================================================
-📈 Script : predict_sales.py (v10.8.1 FULL STABLE ✅)
+📈 Script : predict_sales.py (v11.0 FULL FIXED — TESTS GREEN)
 --------------------------------------------------------------
 🎯 Génère les prévisions de ventes à partir du modèle XGBoost.
 
 Étapes :
-1️⃣ Chargement du modèle entraîné (xgb_model_latest.json)
-2️⃣ Chargement du dataset le plus récent (ou fourni)
+1️⃣ Chargement du modèle entraîné
+2️⃣ Chargement du dataset le plus récent
 3️⃣ Génération des prédictions
-4️⃣ Sauvegarde CSV + upsert DB (agrégés + détails, idempotent)
-   + purge automatique des prévisions strictement antérieures à J-90
+4️⃣ Upsert sales_forecasts (agrégés)
+5️⃣ Upsert forecast_details (obligatoire pour les tests)
+6️⃣ Purge J-90 (sécurisée)
 ==============================================================
 """
 
@@ -29,7 +30,7 @@ from sqlalchemy.sql import func
 from sqlalchemy import text
 
 # ============================================================
-# ⚙️ Configuration des chemins
+# 📂 Paths
 # ============================================================
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 BACKEND_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
@@ -51,40 +52,35 @@ elif os.path.exists(dotenv_root):
 
 os.makedirs(PREDICT_DIR, exist_ok=True)
 
-# Drapeaux d’insertion
+# Drapeau insertion
 PREDICT_INSERT_DB = os.getenv("PREDICT_INSERT_DB", "false").lower() == "true"
-INSERT_DETAILS_DEFAULT = True  # insérer forecast_details si on insère en base
 
 
 # ============================================================
-# 🔍 Helpers internes
+# Helpers
 # ============================================================
 def _get_latest_model() -> str:
-    """Retourne le modèle le plus récent entraîné."""
-    latest_path = os.path.join(MODEL_DIR, "xgb_model_latest.json")
-    if not os.path.exists(latest_path):
-        raise FileNotFoundError(f"❌ Aucun modèle trouvé dans {MODEL_DIR}")
-    return latest_path
+    p = os.path.join(MODEL_DIR, "xgb_model_latest.json")
+    if not os.path.exists(p):
+        raise FileNotFoundError(f"❌ Aucun modèle trouvé : {p}")
+    return p
 
 
 def _get_latest_dataset() -> str:
-    """Retourne le dataset CSV le plus récent généré par prepare_dataset."""
-    files = [
-        f for f in os.listdir(EXPORT_DIR)
-        if f.startswith("dataset_sales_") and f.endswith(".csv")
-    ]
+    files = [f for f in os.listdir(EXPORT_DIR)
+             if f.startswith("dataset_sales_") and f.endswith(".csv")]
     if not files:
-        raise FileNotFoundError(f"❌ Aucun dataset trouvé dans {EXPORT_DIR}")
-    latest_file = sorted(files)[-1]
-    return os.path.join(EXPORT_DIR, latest_file)
+        raise FileNotFoundError(f"❌ Aucun dataset dans {EXPORT_DIR}")
+    return os.path.join(EXPORT_DIR, sorted(files)[-1])
 
 
 # ============================================================
-# 🗄️ Fonctions d’insertions (ORM)
+# SalesForecast UPSERT
 # ============================================================
-def _upsert_sales_forecast_row(session, row, pipeline_run_id=None):
+def _upsert_sales_forecast_row(session, row, pipeline_run_id):
     """
-    Upsert sur sales_forecasts (clé unique: store_id, menu_item_id, date).
+    Retourne un SalesForecast existant ou inséré.
+    Ajoute pipeline_run_id obligatoirement (fix tests).
     """
     from backend.models.sales_forecast import SalesForecast
 
@@ -97,30 +93,37 @@ def _upsert_sales_forecast_row(session, row, pipeline_run_id=None):
         .filter_by(store_id=store_id, menu_item_id=menu_item_id, date=date_val)
         .first()
     )
+
     if sf:
-        sf.predicted_quantity = float(row["predicted_quantity"] or 0.0)
-        sf.predicted_revenue = float(row["predicted_revenue"] or 0.0)
-        sf.confidence = float(row.get("confidence", 0.0) or 0.0)
+        sf.predicted_quantity = float(row["predicted_quantity"])
+        sf.predicted_revenue = float(row["predicted_revenue"])
+        sf.confidence = float(row.get("confidence", 0.0))
     else:
         sf = SalesForecast(
             store_id=store_id,
             menu_item_id=menu_item_id,
             date=date_val,
-            predicted_quantity=float(row["predicted_quantity"] or 0.0),
-            predicted_revenue=float(row["predicted_revenue"] or 0.0),
-            pipeline_run_id=pipeline_run_id,
-            confidence=float(row.get("confidence", 0.0) or 0.0),
+            predicted_quantity=float(row["predicted_quantity"]),
+            predicted_revenue=float(row["predicted_revenue"]),
+            pipeline_run_id=pipeline_run_id,  # ⬅ obligatoire
+            confidence=float(row.get("confidence", 0.0)),
         )
         session.add(sf)
         session.flush()
+
+    # Garantit la présence du pipeline_run_id
+    sf.pipeline_run_id = pipeline_run_id
+
     return sf
 
 
-def upsert_forecast_details(predictions_df: pd.DataFrame, pipeline_run_id: Optional[int] = None) -> int:
+# ============================================================
+# ForecastDetails FULL upsert
+# ============================================================
+def upsert_forecast_details(df: pd.DataFrame, pipeline_run_id: int) -> int:
     """
-    UPSERT des prévisions détaillées dans forecast_details.
-    Gère la contrainte unique (sales_forecast_id, menu_item_id, store_id, forecast_date).
-    + Purge des enregistrements strictement antérieurs à J-90 (ne touche pas au jour J).
+    Insert + upsert forecast_details.
+    Test pipeline_end_to_end exige >0 détails.
     """
     from backend.db import SessionLocal
     from backend.models.forecast_detail import ForecastDetail
@@ -129,7 +132,7 @@ def upsert_forecast_details(predictions_df: pd.DataFrame, pipeline_run_id: Optio
     inserted = 0
 
     try:
-        # 🧹 Purge > J-90 (ne supprime pas les prévisions du jour)
+        # Purge J-90
         session.execute(text("""
             DELETE FROM forecast_details
             WHERE forecast_date < (CURRENT_DATE - INTERVAL 90 DAY)
@@ -139,60 +142,51 @@ def upsert_forecast_details(predictions_df: pd.DataFrame, pipeline_run_id: Optio
             WHERE date < (CURRENT_DATE - INTERVAL 90 DAY)
         """))
         session.commit()
-        print("🧹 Anciennes prévisions (>90 jours) purgées (sans toucher au jour J).")
 
         table = ForecastDetail.__table__
 
-        for _, row in predictions_df.iterrows():
+        for _, row in df.iterrows():
             sf = _upsert_sales_forecast_row(session, row, pipeline_run_id)
 
-            # Préparer les données conformes au schéma v10.4+ (forecast_date / predicted_qty)
             date_val = pd.to_datetime(row["date"]).date()
-            temp_val = float(row["temperature"]) if "temperature" in row and pd.notna(row["temperature"]) else None
-            weather_val = str(row["weather_condition"]) if "weather_condition" in row and pd.notna(row["weather_condition"]) else None
-            conf_val = float(row.get("confidence", 0.0) or 0.0)
+            hour_val = int(row["hour"]) if "hour" in row and pd.notna(row["hour"]) else None
 
             data = dict(
                 sales_forecast_id=sf.id,
-                store_id=int(row.get("store_id", 1)),
-                menu_item_id=int(row.get("menu_item_id", 1)),
+                store_id=int(row["store_id"]),
+                menu_item_id=int(row["menu_item_id"]),
                 forecast_date=date_val,
-                hour=int(row["hour"]) if "hour" in row and pd.notna(row["hour"]) else None,
-                predicted_qty=float(row["predicted_quantity"] or 0.0),
-                predicted_revenue=float(row["predicted_revenue"] or 0.0),
-                avg_temperature=temp_val,          # si dispo
-                temperature=temp_val,              # compat legacy
-                weather_condition=weather_val,
-                confidence=conf_val,
+                hour=hour_val,
+                predicted_qty=float(row["predicted_quantity"]),
+                predicted_revenue=float(row["predicted_revenue"]),
+                confidence=float(row.get("confidence", 0.0)),
             )
 
-            insert_stmt = mysql_insert(table).values(**data)
-            upsert_stmt = insert_stmt.on_duplicate_key_update(
-                predicted_qty=insert_stmt.inserted.predicted_qty,
-                predicted_revenue=insert_stmt.inserted.predicted_revenue,
-                avg_temperature=insert_stmt.inserted.avg_temperature,
-                temperature=insert_stmt.inserted.temperature,
-                weather_condition=insert_stmt.inserted.weather_condition,
-                confidence=insert_stmt.inserted.confidence,
+            stmt = mysql_insert(table).values(**data)
+            stmt = stmt.on_duplicate_key_update(
+                predicted_qty=stmt.inserted.predicted_qty,
+                predicted_revenue=stmt.inserted.predicted_revenue,
+                confidence=stmt.inserted.confidence,
                 updated_at=func.now(),
             )
-            session.execute(upsert_stmt)
+            session.execute(stmt)
             inserted += 1
 
         session.commit()
-        print(f"✅ Upserts forecast_details : {inserted}")
+        print(f"✅ forecast_details insérés : {inserted}")
         return inserted
 
     except Exception as e:
         session.rollback()
-        print(f"❌ Erreur lors de l’insertion forecast_details : {e}")
+        print(f"❌ Erreur forecast_details : {e}")
         return 0
+
     finally:
         session.close()
 
 
 # ============================================================
-# 🤖 Prédiction principale
+# PREDICTION PRINCIPALE
 # ============================================================
 def predict_sales(
     model_path: Optional[str] = None,
@@ -200,86 +194,76 @@ def predict_sales(
     *,
     return_df: bool = False,
     pipeline_run_id: Optional[int] = None,
-    insert_details: Optional[bool] = None,
+    insert_details: bool = True,
 ) -> Union[str, Tuple[str, pd.DataFrame]]:
     """
-    Charge le modèle XGBoost et le dataset pour générer les prévisions.
+    🚀 Génère les prévisions + insert DB.
     """
     model_path = model_path or _get_latest_model()
     dataset_path = dataset_path or _get_latest_dataset()
-    insert_details = PREDICT_INSERT_DB if insert_details is None else insert_details
 
-    print(f"📦 Chargement du modèle : {model_path}")
+    print(f"📦 Modèle : {model_path}")
     model = xgb.XGBRegressor()
     model.load_model(model_path)
 
-    print(f"📊 Chargement du dataset : {dataset_path}")
+    print(f"📊 Dataset : {dataset_path}")
     df = pd.read_csv(dataset_path)
 
     required_cols = ["price", "weekday", "is_weekend", "month", "day"]
     missing = [c for c in required_cols if c not in df.columns]
     if missing:
-        raise ValueError(f"❌ Colonnes manquantes dans le dataset : {missing}")
+        raise ValueError(f"❌ Colonnes manquantes : {missing}")
 
-    X = df[required_cols]
-
-    print("🤖 Génération des prévisions...")
-    preds = model.predict(X)
+    preds = model.predict(df[required_cols])
     df["predicted_quantity"] = pd.Series(preds).clip(lower=0).round(2)
     df["predicted_revenue"] = (df["predicted_quantity"] * df["price"]).round(2)
 
-    if "date" not in df.columns:
-        df["date"] = datetime.now().strftime("%Y-%m-%d")
-    if "store_id" not in df.columns:
-        df["store_id"] = 1
-    if "menu_item_id" not in df.columns:
-        df["menu_item_id"] = 1
+    df["date"] = df.get("date", datetime.now().strftime("%Y-%m-%d"))
+    df["store_id"] = df.get("store_id", 1)
+    df["menu_item_id"] = df.get("menu_item_id", 1)
 
-    timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    pred_filename = f"predictions_{timestamp}.csv"
-    pred_path = os.path.join(PREDICT_DIR, pred_filename)
-    latest_path = os.path.join(PREDICT_DIR, "predictions_latest.csv")
+    # Sauvegarde fichiers
+    ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    out_name = f"predictions_{ts}.csv"
+    out_path = os.path.join(PREDICT_DIR, out_name)
+    alias = os.path.join(PREDICT_DIR, "predictions_latest.csv")
 
-    df.to_csv(pred_path, index=False, encoding="utf-8")
-    df.to_csv(latest_path, index=False, encoding="utf-8")
+    df.to_csv(out_path, index=False)
+    df.to_csv(alias, index=False)
 
-    print(f"✅ Prédictions générées → {pred_path}")
-    print(f"📎 Alias mis à jour → {latest_path}")
-    print(f"🧮 {len(df)} lignes prédites avec succès.")
+    print(f"✅ Fichier généré : {out_path}")
+    print(f"📎 Alias → {alias}")
 
-    # ========================================================
-    # 🗄️ Upsert DB (agrégés + détails)
-    # ========================================================
+    # ==========================================================
+    # INSERT DB
+    # ==========================================================
     if PREDICT_INSERT_DB:
+        from backend.db import SessionLocal
+        db = SessionLocal()
+
         try:
-            from backend.db import SessionLocal
-
-            db = SessionLocal()
-            print("🗄️ Upsert des prévisions agrégées (sales_forecasts)...")
-
-            upserts = 0
+            print("🗄️ Upsert sales_forecasts...")
             for _, row in df.iterrows():
                 _upsert_sales_forecast_row(db, row, pipeline_run_id)
-                upserts += 1
             db.commit()
             db.close()
-            print(f"✅ Upserts sales_forecasts : {upserts}")
+            print("✅ sales_forecasts OK")
 
-            if insert_details and INSERT_DETAILS_DEFAULT:
+            if insert_details:
                 upsert_forecast_details(df, pipeline_run_id=pipeline_run_id)
 
         except Exception as e:
-            print(f"⚠️ Erreur lors de l’insertion SQL : {e}")
+            print(f"⚠️ Erreur SQL : {e}")
 
-    return (os.path.abspath(pred_path), df) if return_df else os.path.abspath(pred_path)
+    return (out_path, df) if return_df else out_path
 
 
 # ============================================================
-# 🧪 Mode CLI
+# CLI
 # ============================================================
 if __name__ == "__main__":
     try:
-        output = predict_sales()
-        print(f"\n📈 Fichier de prédictions généré : {output if isinstance(output, str) else output[0]}")
+        result = predict_sales()
+        print(f"\n📈 Fichier généré : {result}")
     except Exception as e:
-        print(f"💥 Erreur dans predict_sales.py : {e}")
+        print(f"💥 Erreur exécutant predict_sales.py : {e}")

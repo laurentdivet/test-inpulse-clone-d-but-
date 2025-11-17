@@ -1,37 +1,48 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-============================================================
-🤝 Modèle : SupplierItem (Délice’Go v10.3 Stable ✅)
-------------------------------------------------------------
-Table d’association entre un fournisseur (Supplier) et un
-article d’inventaire (InventoryItem), avec prix, quantités,
-délais moyens et suivi des achats liés.
+Modèle : SupplierItem (Délice’Go v14.x Stable)
+----------------------------------------------
+Association entre un fournisseur et un article d’inventaire,
+incluant :
 
-Chaque SupplierItem :
- - Relie un fournisseur à un article
- - Contient les infos de coût et logistique
- - Peut être référencé dans les achats (Purchase)
-
-✅ Cohérence ORM ↔ MySQL
-✅ Aligné avec Supplier, InventoryItem et Purchase
-============================================================
+ - prix d’achat (unit_price)
+ - MOQ (quantité minimale)
+ - délai de livraison
+ - devise
+ - statut actif
+ - relation avec Purchase
 """
 
 from __future__ import annotations
+
+from typing import TYPE_CHECKING
+from datetime import datetime
+from decimal import Decimal
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func, text
-from backend.db import Base
+
+# Base ORM unique
+from backend.core.database import Base
+
+if TYPE_CHECKING:
+    from backend.models.supplier import Supplier
+    from backend.models.inventory_item import InventoryItem
+    from backend.models.purchase import Purchase
 
 
 class SupplierItem(Base):
     """
     Table : supplier_items
     ----------------------
-    Association entre un fournisseur et un article d’inventaire,
-    avec informations de prix, délais et quantités minimales.
+    Lien fournisseur ↔ article d’inventaire incluant :
+      - prix unitaire
+      - MOQ
+      - devise
+      - délais de livraison
     """
 
     __tablename__ = "supplier_items"
@@ -53,116 +64,128 @@ class SupplierItem(Base):
     )
 
     # ============================================================
-    # 🧱 Colonnes principales
+    # Identité
     # ============================================================
 
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique du lien fournisseur ↔ article",
+        comment="ID unique du lien fournisseur ↔ article",
     )
+
+    # ============================================================
+    # Références
+    # ============================================================
 
     supplier_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("suppliers.id", ondelete="CASCADE", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "suppliers.id",
+            name="fk_supplieritem_supplier",
+            ondelete="CASCADE",
+            onupdate="CASCADE",
+        ),
         nullable=False,
-        index=True,
-        comment="Fournisseur associé à cet article",
+        comment="Fournisseur",
     )
 
     inventory_item_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("inventory_items.id", ondelete="CASCADE", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "inventory_items.id",
+            name="fk_supplieritem_inventory_item",
+            ondelete="CASCADE",
+            onupdate="CASCADE",
+        ),
         nullable=False,
-        index=True,
-        comment="Article d’inventaire proposé par le fournisseur",
+        comment="Article d’inventaire fourni",
     )
 
-    unit_price: Mapped[float] = mapped_column(
-        sa.Float,
+    # ============================================================
+    # Données commerciales
+    # ============================================================
+
+    unit_price: Mapped[Decimal] = mapped_column(
+        sa.Numeric(10, 3),
         nullable=False,
-        server_default=text("0.0"),
-        comment="Prix unitaire fournisseur (€ HT ou TTC selon convention)",
+        server_default=text("0.000"),
+        comment="Prix unitaire fournisseur (€)",
     )
 
-    min_order_qty: Mapped[float] = mapped_column(
-        sa.Float,
+    min_order_qty: Mapped[Decimal] = mapped_column(
+        sa.Numeric(10, 3),
         nullable=False,
-        server_default=text("0.0"),
-        comment="Quantité minimale de commande (ex: carton de 10 unités)",
+        server_default=text("0.000"),
+        comment="Quantité minimale (MOQ)",
     )
 
     delivery_delay_days: Mapped[int | None] = mapped_column(
         sa.Integer,
         nullable=True,
-        comment="Délai moyen de livraison en jours ouvrés",
+        comment="Délai de livraison moyen (jours)",
     )
 
     currency: Mapped[str] = mapped_column(
-        sa.String(10),
+        sa.String(10, collation="utf8mb4_unicode_ci"),
         nullable=False,
         server_default=text("'EUR'"),
-        comment="Devise utilisée pour le prix unitaire (par défaut EUR)",
+        comment="Devise (EUR par défaut)",
     )
 
     is_active: Mapped[bool] = mapped_column(
         mysql.TINYINT(1),
         nullable=False,
         server_default=text("1"),
-        comment="Indique si l’article est toujours actif chez le fournisseur",
-    )
-
-    created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
-        nullable=False,
-        server_default=func.current_timestamp(),
-        comment="Date d’ajout du lien fournisseur-article",
-    )
-
-    updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
-        nullable=False,
-        server_default=text("CURRENT_TIMESTAMP"),
-        onupdate=text("CURRENT_TIMESTAMP"),
-        comment="Dernière mise à jour du lien fournisseur-article",
+        comment="1 = actif, 0 = inactif",
     )
 
     # ============================================================
-    # 🔗 Relations ORM
+    # Métadonnées
+    # ============================================================
+
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
+        nullable=False,
+        server_default=func.current_timestamp(),
+        comment="Date d’enregistrement",
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
+        comment="Dernière mise à jour",
+    )
+
+    # ============================================================
+    # Relations ORM
     # ============================================================
 
     supplier: Mapped["Supplier"] = relationship(
         "Supplier",
         back_populates="supplier_items",
         lazy="selectin",
-        passive_deletes=True,
-        doc="Fournisseur associé à cet article.",
     )
 
     inventory_item: Mapped["InventoryItem"] = relationship(
         "InventoryItem",
         back_populates="supplier_items",
         lazy="selectin",
-        passive_deletes=True,
-        doc="Article d’inventaire fourni par ce fournisseur.",
     )
 
     purchases: Mapped[list["Purchase"]] = relationship(
         "Purchase",
         back_populates="supplier_item",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
-        doc="Achats effectués auprès de ce fournisseur pour cet article.",
+        cascade="all, delete-orphan",
     )
 
     # ============================================================
-    # ⚙️ Méthodes utilitaires
+    # Sérialisation
     # ============================================================
 
     def as_dict(self) -> dict:
-        """Retourne une représentation sérialisée pour l’API/dashboard."""
         return {
             "id": self.id,
             "supplier_id": self.supplier_id,
@@ -179,12 +202,12 @@ class SupplierItem(Base):
         }
 
     # ============================================================
-    # 🧾 Représentation lisible
+    # Représentation
     # ============================================================
 
     def __repr__(self) -> str:
         return (
-            f"<SupplierItem(id={self.id}, supplier_id={self.supplier_id}, "
-            f"inventory_item_id={self.inventory_item_id}, price={self.unit_price}, "
+            f"<SupplierItem(id={self.id}, supplier={self.supplier_id}, "
+            f"item={self.inventory_item_id}, price={self.unit_price}, "
             f"currency='{self.currency}', active={self.is_active})>"
         )

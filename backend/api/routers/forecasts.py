@@ -33,8 +33,8 @@ def list_forecasts(
     """
     forecasts = (
         db.query(SalesForecast, MenuItem.name, Store.name.label("store_name"))
-        .join(MenuItem, SalesForecast.menu_item_id == MenuItem.id)
-        .join(Store, SalesForecast.store_id == Store.id)
+        .outerjoin(MenuItem, SalesForecast.menu_item_id == MenuItem.id)
+        .outerjoin(Store, SalesForecast.store_id == Store.id)
         .order_by(SalesForecast.date.desc())
         .limit(limit)
         .all()
@@ -45,9 +45,9 @@ def list_forecasts(
         results.append({
             "id": f.id,
             "menu_item_id": f.menu_item_id,
-            "menu_item_name": menu_name,
+            "menu_item_name": menu_name or "Article Non Spécifié",
             "store_id": f.store_id,
-            "store_name": store_name,
+            "store_name": store_name or "Magasin Non Spécifié",
             "forecast_date": str(f.date),
             "predicted_quantity": float(f.predicted_quantity or 0),
             "predicted_revenue": float(f.predicted_revenue or 0),

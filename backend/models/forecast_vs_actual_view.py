@@ -2,57 +2,118 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🧮 Modèle : ForecastVsActualView (v11.0 Stable ✅)
+🧮 Modèle : ForecastVsActualView (Délice’Go v11.3 FINAL)
 ------------------------------------------------------------
-Vue SQL : forecast_vs_actual_view
-Compare les prévisions XGBoost aux ventes réelles
-pour chaque combinaison (jour, magasin, produit).
+Vue SQL en lecture seule : forecast_vs_actual_view
+
+Compare les prévisions XGBoost aux ventes réelles :
+ - par jour
+ - par magasin
+ - par produit
+
+Colonnes : jour, store_id, menu_item_id, model_version,
+forecast_qty, actual_qty, abs_error, ape_percent, last_update.
 ============================================================
 """
 
 from __future__ import annotations
+
 import sqlalchemy as sa
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.db import Base
+
+from backend.core.database import Base
 
 
 class ForecastVsActualView(Base):
     """
-    ============================================================
-    Vue SQL : forecast_vs_actual_view
-    ------------------------------------------------------------
-    Colonnes :
-      • day            → Date de la prévision
-      • store_id       → Identifiant du magasin
-      • menu_item_id   → Identifiant du produit (MenuItem)
-      • model_version  → Version du modèle XGBoost utilisée
-      • forecast_qty   → Quantité prévue
-      • actual_qty     → Quantité réellement vendue
-      • abs_error      → |Prévu - Réel|
-      • ape_percent    → Erreur relative moyenne (%)
-      • last_update    → Date de dernière mise à jour
-    ============================================================
+    Vue SQL : forecast_vs_actual_view (READ ONLY)
+    ---------------------------------------------
+    Consommée par :
+     - dashboard Forecast vs Réel
+     - monitoring pipeline
+     - export de performance
     """
 
     __tablename__ = "forecast_vs_actual_view"
-    __table_args__ = {"info": {"read_only": True}}
+    __module__ = "backend.models.forecast_vs_actual_view"
 
-    # --- Clés primaires combinées (date + magasin + produit)
-    day: Mapped[sa.Date] = mapped_column(sa.Date, primary_key=True)
-    store_id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True)
-    menu_item_id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True)
+    # Marqueur de vue SQL (pour migrations / validate_schema)
+    __table_args__ = (
+        {"info": {"is_view": True}},
+    )
 
-    # --- Métadonnées prévisionnelles
-    model_version: Mapped[str | None] = mapped_column(sa.String(50), nullable=True)
-    forecast_qty: Mapped[float | None] = mapped_column(sa.Float, nullable=True)
-    actual_qty: Mapped[float | None] = mapped_column(sa.Float, nullable=True)
-    abs_error: Mapped[float | None] = mapped_column(sa.Float, nullable=True)
-    ape_percent: Mapped[float | None] = mapped_column(sa.Float, nullable=True)
-    last_update: Mapped[sa.DateTime | None] = mapped_column(sa.DateTime, nullable=True)
+    # ============================================================
+    # 🧱 Clé primaire composite (jour + magasin + produit)
+    # ============================================================
 
-    # --- Représentation lisible
+    day: Mapped[sa.Date] = mapped_column(
+        sa.Date,
+        primary_key=True,
+        comment="Date de la prévision",
+    )
+
+    store_id: Mapped[int] = mapped_column(
+        mysql.BIGINT(unsigned=True),
+        primary_key=True,
+        comment="Identifiant du magasin",
+    )
+
+    menu_item_id: Mapped[int] = mapped_column(
+        mysql.BIGINT(unsigned=True),
+        primary_key=True,
+        comment="Identifiant du produit (MenuItem)",
+    )
+
+    # ============================================================
+    # 📊 Colonnes de performance prévisionnelle
+    # ============================================================
+
+    model_version: Mapped[str | None] = mapped_column(
+        sa.String(50, collation="utf8mb4_unicode_ci"),
+        nullable=True,
+        comment="Version du modèle utilisée pour cette prévision",
+    )
+
+    forecast_qty: Mapped[float | None] = mapped_column(
+        sa.Float,
+        nullable=True,
+        comment="Quantité prédite",
+    )
+
+    actual_qty: Mapped[float | None] = mapped_column(
+        sa.Float,
+        nullable=True,
+        comment="Quantité réellement vendue",
+    )
+
+    abs_error: Mapped[float | None] = mapped_column(
+        sa.Float,
+        nullable=True,
+        comment="Erreur absolue (|prévu - réel|)",
+    )
+
+    ape_percent: Mapped[float | None] = mapped_column(
+        sa.Float,
+        nullable=True,
+        comment="Erreur relative en % : abs_error / actual_qty",
+    )
+
+    last_update: Mapped[sa.DateTime | None] = mapped_column(
+        sa.DateTime(timezone=False),
+        nullable=True,
+        comment="Horodatage de mise à jour de la vue",
+    )
+
+    # ============================================================
+    # 🧾 Représentation lisible
+    # ============================================================
+
     def __repr__(self) -> str:
         return (
-            f"<ForecastVsActualView day={self.day} store={self.store_id} "
-            f"item={self.menu_item_id} forecast={self.forecast_qty} actual={self.actual_qty}>"
+            f"<ForecastVsActualView("
+            f"day={self.day}, store_id={self.store_id}, "
+            f"menu_item_id={self.menu_item_id}, "
+            f"forecast_qty={self.forecast_qty}, actual_qty={self.actual_qty}"
+            f")>"
         )

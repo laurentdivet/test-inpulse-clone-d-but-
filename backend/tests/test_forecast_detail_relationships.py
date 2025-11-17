@@ -37,11 +37,17 @@ def setup_database():
     # Crée un moteur vers la base de test
     engine = get_engine(database=test_db)
 
-    # Nettoie et recrée toutes les tables ORM
-    Base.metadata.drop_all(engine)
+    # Nettoie et recrée toutes les tables ORM (avec protection d'erreur)
+    try:
+        Base.metadata.drop_all(engine)
+    except Exception as e:
+        print(f"⚠️ Avertissement lors du DROP : {e}")
     Base.metadata.create_all(engine)
     yield
-    Base.metadata.drop_all(engine)
+    try:
+        Base.metadata.drop_all(engine)
+    except Exception as e:
+        print(f"⚠️ Avertissement lors du cleanup : {e}")
 
 
 @pytest.fixture

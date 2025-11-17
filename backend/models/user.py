@@ -2,33 +2,30 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-👤 Modèle : User (Délice’Go v10.3 Stable ✅)
-------------------------------------------------------------
-Représente un utilisateur du système Délice’Go :
- - Administrateur, manager ou utilisateur standard.
- - Gère les rôles, la sécurité, la traçabilité et l’état du compte.
- - Compatible avec StockMovement et PipelineRun.
+👤 Modèle : User (Délice’Go v14.x Stable)
 ============================================================
 """
 
 from __future__ import annotations
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from backend.db import Base
+
+# ✅ IMPORT CORRIGÉ & FINAL : Base unique DU PROJET
+from backend.core.database import Base
 
 
 class User(Base):
     """
     Table : users
     --------------------
-    Contient les informations d’authentification et de rôle :
-      - email : identifiant unique
-      - password_hash : mot de passe haché (bcrypt)
-      - role : rôle applicatif ("admin", "manager", "user")
-      - is_active : statut du compte
-      - last_login : dernière connexion réussie
+    Comptes utilisateurs + rôles :
+      - email unique
+      - mot de passe hashé
+      - rôle : admin / manager / user
+      - états : actif, superuser
     """
 
     __tablename__ = "users"
@@ -52,19 +49,37 @@ class User(Base):
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique de l’utilisateur",
+        comment="Identifiant unique",
     )
 
     email: Mapped[str] = mapped_column(
-        sa.String(255, collation="utf8mb4_unicode_ci"),
+        sa.String(255),
         nullable=False,
         unique=True,
         index=True,
-        comment="Adresse e-mail unique servant d’identifiant de connexion",
+        comment="Adresse e-mail unique",
+    )
+
+    full_name: Mapped[str | None] = mapped_column(
+        sa.String(255),
+        nullable=True,
+        comment="Nom complet",
+    )
+
+    city: Mapped[str | None] = mapped_column(
+        sa.String(100),
+        nullable=True,
+        comment="Ville de résidence",
+    )
+
+    phone: Mapped[str | None] = mapped_column(
+        sa.String(50),
+        nullable=True,
+        comment="Numéro de téléphone",
     )
 
     password_hash: Mapped[str] = mapped_column(
-        sa.String(255, collation="utf8mb4_unicode_ci"),
+        sa.String(255),
         nullable=False,
         comment="Mot de passe haché (bcrypt)",
     )
@@ -73,31 +88,38 @@ class User(Base):
         sa.Enum("admin", "manager", "user", name="user_role_enum"),
         nullable=False,
         server_default=text("'user'"),
-        comment="Rôle applicatif de l’utilisateur",
+        comment="Rôle applicatif",
     )
 
     # ============================================================
-    # ⚙️ Statut et métadonnées
+    # ⚙️ Statut & métadonnées
     # ============================================================
 
     is_active: Mapped[bool] = mapped_column(
         mysql.TINYINT(1),
         nullable=False,
         server_default=text("1"),
-        comment="Compte actif (1) ou désactivé (0)",
+        comment="Compte actif",
+    )
+
+    is_superuser: Mapped[bool] = mapped_column(
+        mysql.TINYINT(1),
+        nullable=False,
+        server_default=text("0"),
+        comment="Utilisateur super-admin",
     )
 
     last_login: Mapped[sa.DateTime | None] = mapped_column(
         sa.DateTime(timezone=False),
         nullable=True,
-        comment="Horodatage de la dernière connexion réussie",
+        comment="Dernière connexion",
     )
 
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime(timezone=False),
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Date de création du compte utilisateur",
+        comment="Date de création",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
@@ -105,7 +127,7 @@ class User(Base):
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
-        comment="Date de dernière mise à jour du profil",
+        comment="Dernière modification",
     )
 
     # ============================================================
@@ -115,19 +137,25 @@ class User(Base):
     stock_movements: Mapped[list["StockMovement"]] = relationship(
         "StockMovement",
         back_populates="user",
+        lazy="selectin",
         cascade="save-update, merge",
         passive_deletes=True,
+    )
+
+    inventory_audit_logs: Mapped[list["InventoryAuditLog"]] = relationship(
+        "InventoryAuditLog",
+        back_populates="user",
         lazy="selectin",
-        doc="Mouvements de stock effectués ou validés par cet utilisateur.",
+        cascade="save-update, merge",
+        passive_deletes=True,
     )
 
     pipeline_runs: Mapped[list["PipelineRun"]] = relationship(
         "PipelineRun",
         back_populates="user",
+        lazy="selectin",
         cascade="save-update, merge",
         passive_deletes=True,
-        lazy="selectin",
-        doc="Historique des exécutions de pipeline déclenchées par cet utilisateur.",
     )
 
     # ============================================================
@@ -135,40 +163,39 @@ class User(Base):
     # ============================================================
 
     def is_admin(self) -> bool:
-        """Retourne True si l’utilisateur est administrateur."""
-        return self.role == "admin"
+        return self.role == "admin" or self.is_superuser
 
     def is_manager(self) -> bool:
-        """Retourne True si l’utilisateur est manager."""
         return self.role == "manager"
 
     def deactivate(self) -> None:
-        """Désactive le compte utilisateur."""
         self.is_active = False
 
     def activate(self) -> None:
-        """Réactive le compte utilisateur."""
         self.is_active = True
 
     def as_dict(self) -> dict:
-        """Retourne une version simplifiée du profil (API / dashboard)."""
         return {
             "id": self.id,
             "email": self.email,
+            "full_name": self.full_name,
+            "city": self.city,
+            "phone": self.phone,
             "role": self.role,
             "is_active": bool(self.is_active),
+            "is_superuser": bool(self.is_superuser),
             "last_login": self.last_login.isoformat() if self.last_login else None,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
     # ============================================================
-    # 🧾 Représentation lisible
+    # 🧾 Représentation
     # ============================================================
 
     def __repr__(self) -> str:
-        """Représentation lisible pour logs et débogage."""
         return (
             f"<User(id={self.id}, email='{self.email}', "
-            f"role='{self.role}', active={self.is_active})>"
+            f"role='{self.role}', active={self.is_active}, "
+            f"superuser={self.is_superuser})>"
         )

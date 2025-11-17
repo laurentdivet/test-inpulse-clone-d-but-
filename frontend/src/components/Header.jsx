@@ -1,42 +1,58 @@
 // ============================================================
-// 🍱 Délice’Go – Header Deluxe Responsive (v3.0 Premium ✅)
+// 🍱 Délice’Go – Header Deluxe Responsive (v3.2 Auth + UX ✅)
 // ------------------------------------------------------------
 // ✅ Design 100% responsive (desktop + mobile burger)
-// ✅ Logo Délice’Go fixe en haut
-// ✅ Animation d’ouverture fluide
-// ✅ Ombre dynamique quand on scrolle
+// ✅ Logo Délice’Go sticky + ombre dynamique au scroll
+// ✅ Détection automatique de connexion (token FastAPI)
+// ✅ Liens : Menu / Commandes / Tableau de bord / Compte client
 // ============================================================
 
 import React, { useState, useEffect } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { Menu, X } from "lucide-react";
+import { isLoggedIn, logoutUser } from "../api/auth"; // ⚙️ API Auth
 
 export default function Header() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [loggedIn, setLoggedIn] = useState(false);
+  const navigate = useNavigate();
 
-  // === Écoute du scroll pour l’effet d’ombre ===
+  // === Effet d’ombre lors du scroll ===
   useEffect(() => {
-    const handleScroll = () => {
-      setScrolled(window.scrollY > 10); // dès qu’on scrolle un peu
-    };
+    const handleScroll = () => setScrolled(window.scrollY > 10);
     window.addEventListener("scroll", handleScroll);
     return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  // === Vérifie l’état de connexion au chargement ===
+  useEffect(() => {
+    setLoggedIn(isLoggedIn());
   }, []);
 
   const toggleMenu = () => setMenuOpen(!menuOpen);
   const closeMenu = () => setMenuOpen(false);
 
+  const handleLogout = () => {
+    logoutUser();
+    setLoggedIn(false);
+    navigate("/login");
+  };
+
   return (
     <header
       className={`fixed top-0 left-0 w-full z-50 transition-all duration-300 ${
         scrolled
-          ? "bg-white shadow-md border-b border-gray-200 backdrop-blur-sm"
+          ? "bg-white/90 backdrop-blur-sm shadow-md border-b border-gray-200"
           : "bg-white border-b border-transparent"
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         {/* === Logo === */}
-        <div className="flex items-center space-x-2">
+        <Link
+          to="/"
+          className="flex items-center space-x-2 hover:opacity-90 transition"
+        >
           <img
             src="/logo-delicego.svg"
             alt="Délice’Go"
@@ -45,40 +61,59 @@ export default function Header() {
           <span className="text-2xl font-bold text-green-600 tracking-tight">
             Délice’Go
           </span>
-        </div>
+        </Link>
 
-        {/* === Desktop Navigation === */}
+        {/* === Navigation Desktop === */}
         <nav className="hidden md:flex items-center space-x-8">
-          <a
-            href="/"
+          <Link
+            to="/"
             className="text-gray-700 hover:text-green-600 font-medium transition"
           >
-            Menu
-          </a>
-          <a
-            href="/orders"
+            🍣 Menu
+          </Link>
+
+          <Link
+            to="/orders"
             className="text-gray-700 hover:text-green-600 font-medium transition"
           >
-            Commandes
-          </a>
+            🧾 Commandes
+          </Link>
+
           <a
             href="http://127.0.0.1:8000/dashboard/overview"
             target="_blank"
             rel="noopener noreferrer"
             className="text-gray-700 hover:text-green-600 font-medium transition"
           >
-            Tableau de bord
+            📊 Tableau de bord
           </a>
+
+          {loggedIn ? (
+            <>
+              <Link
+                to="/account"
+                className="text-gray-700 hover:text-green-600 font-medium transition"
+              >
+                👤 Mon compte
+              </Link>
+              <button
+                onClick={handleLogout}
+                className="text-red-500 hover:text-red-600 font-medium transition"
+              >
+                Déconnexion
+              </button>
+            </>
+          ) : (
+            <Link
+              to="/login"
+              className="bg-green-600 hover:bg-green-700 text-white font-semibold px-4 py-2 rounded-lg transition"
+            >
+              Connexion client
+            </Link>
+          )}
         </nav>
 
-        {/* === Desktop Button === */}
-        <div className="hidden md:block">
-          <button className="bg-green-600 hover:bg-green-700 text-white font-semibold px-4 py-2 rounded-lg transition">
-            Connexion client
-          </button>
-        </div>
-
-        {/* === Mobile Burger === */}
+        {/* === Burger Menu Mobile === */}
         <button
           onClick={toggleMenu}
           className="md:hidden text-gray-700 hover:text-green-600 transition"
@@ -87,53 +122,66 @@ export default function Header() {
         </button>
       </div>
 
-      {/* === Mobile Menu Slide === */}
+      {/* === Menu Mobile === */}
       <div
         className={`md:hidden fixed top-0 right-0 h-full w-64 bg-white shadow-lg transform transition-transform duration-300 ${
           menuOpen ? "translate-x-0" : "translate-x-full"
         }`}
       >
         <div className="flex items-center justify-between p-4 border-b border-gray-200">
-          <span className="text-xl font-bold text-green-600">Menu</span>
-          <button onClick={closeMenu} className="text-gray-600 hover:text-green-600">
+          <span className="text-xl font-bold text-green-600">Navigation</span>
+          <button
+            onClick={closeMenu}
+            className="text-gray-600 hover:text-green-600"
+          >
             <X size={26} />
           </button>
         </div>
 
-        <nav className="flex flex-col space-y-4 p-4">
-          <a
-            href="/"
-            onClick={closeMenu}
-            className="text-gray-700 hover:text-green-600 font-medium"
-          >
+        <nav className="flex flex-col space-y-4 p-4 text-gray-700 font-medium">
+          <Link to="/" onClick={closeMenu}>
             🍣 Menu
-          </a>
-          <a
-            href="/orders"
-            onClick={closeMenu}
-            className="text-gray-700 hover:text-green-600 font-medium"
-          >
+          </Link>
+          <Link to="/orders" onClick={closeMenu}>
             🧾 Commandes
-          </a>
+          </Link>
           <a
             href="http://127.0.0.1:8000/dashboard/overview"
             target="_blank"
             rel="noopener noreferrer"
             onClick={closeMenu}
-            className="text-gray-700 hover:text-green-600 font-medium"
           >
             📊 Tableau de bord
           </a>
-          <button
-            onClick={closeMenu}
-            className="bg-green-600 hover:bg-green-700 text-white font-semibold px-4 py-2 rounded-lg mt-4"
-          >
-            Connexion client
-          </button>
+
+          {loggedIn ? (
+            <>
+              <Link to="/account" onClick={closeMenu}>
+                👤 Mon compte
+              </Link>
+              <button
+                onClick={() => {
+                  handleLogout();
+                  closeMenu();
+                }}
+                className="text-left text-red-500 hover:text-red-600 transition"
+              >
+                Déconnexion
+              </button>
+            </>
+          ) : (
+            <Link
+              to="/login"
+              onClick={closeMenu}
+              className="bg-green-600 hover:bg-green-700 text-white font-semibold px-4 py-2 rounded-lg mt-4 text-center"
+            >
+              Connexion client
+            </Link>
+          )}
         </nav>
       </div>
 
-      {/* Overlay semi-transparent quand le menu est ouvert */}
+      {/* === Overlay fond flou quand menu ouvert === */}
       {menuOpen && (
         <div
           className="fixed inset-0 bg-black bg-opacity-25 backdrop-blur-sm md:hidden"

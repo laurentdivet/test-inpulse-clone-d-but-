@@ -6,7 +6,7 @@
 ------------------------------------------------------------
 Expose des endpoints en lecture seule basés sur les vues SQL :
 
-Vues utilisées (déjà présentes dans ta DB) :
+Vues utilisées :
  - view_customer_orders_summary
  - view_customer_orders_by_store
  - view_customer_orders_by_item
@@ -18,35 +18,43 @@ Endpoints :
    • GET /api/internal/customer-orders/export-csv
    • GET /api/internal/customer-orders/health
 
-Comportement robuste :
+Caractéristiques :
  - Aucun 500 quand la base est vide
- - Valeurs par défaut (0 / 0.0 / []) si aucune donnée
+ - Valeurs par défaut si aucune donnée
+ - 🔒 Routes protégées via JWT (get_current_user)
 ============================================================
 """
 
 from __future__ import annotations
-
 import io
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+# ============================================================
+# 🔐 Sécurité & Base de données
+# ============================================================
+from backend.core.security import get_current_user
 from backend.db import get_db
 
+# ============================================================
+# 🚀 Initialisation du routeur interne
+# ============================================================
 router = APIRouter(
     prefix="/api/internal/customer-orders",
-    tags=["Customer Orders Dashboard"],
+    tags=["Internal • Customer Orders"],
+    dependencies=[Depends(get_current_user)],  # 🔒 Protection JWT globale
     responses={404: {"description": "Not Found"}},
 )
 
-# ============================================================
-# 🔧 Helpers SQL (sécurisés & simples)
-# ============================================================
 
+# ============================================================
+# 🔧 Helpers SQL
+# ============================================================
 def _fetch_one(db: Session, sql: str) -> Optional[Dict[str, Any]]:
     """Retourne un seul enregistrement (dict) ou None."""
     row = db.execute(text(sql)).mappings().first()
@@ -62,11 +70,10 @@ def _fetch_all(db: Session, sql: str) -> List[Dict[str, Any]]:
 # ============================================================
 # 1️⃣ Synthèse globale
 # ============================================================
-
 @router.get("/summary")
 def get_customer_orders_summary(db: Session = Depends(get_db)):
     """
-    Retourne la synthèse globale des commandes (tolère base vide).
+    Retourne la synthèse globale des commandes.
     Source : view_customer_orders_summary
     """
     try:
@@ -85,9 +92,8 @@ def get_customer_orders_summary(db: Session = Depends(get_db)):
         total_orders = int(row.get("total_orders") or 0)
         total_customers = int(row.get("total_customers") or 0)
         total_revenue = float(row.get("total_revenue") or 0.0)
-
-        # Résilience : pas de division par zéro
         avg_order_value = float(row.get("avg_order_value") or 0.0)
+
         if avg_order_value == 0.0 and total_orders > 0:
             avg_order_value = round(total_revenue / total_orders, 2)
 
@@ -96,13 +102,14 @@ def get_customer_orders_summary(db: Session = Depends(get_db)):
             "total_customers": total_customers,
             "total_revenue": round(total_revenue, 2),
             "avg_order_value": round(avg_order_value, 2),
-            "first_order_date": str(row.get("first_order_date")) if row.get("first_order_date") else None,
-            "last_order_date": str(row.get("last_order_date")) if row.get("last_order_date") else None,
+            "first_order_date": (
+                str(row.get("first_order_date")) if row.get("first_order_date") else None
+            ),
+            "last_order_date": (
+                str(row.get("last_order_date")) if row.get("last_order_date") else None
+            ),
         }
     except Exception as e:
-        # On renvoie une 200 « vide » plutôt qu’un 500 destructif pour les tests
-        # Si tu préfères un 500 : dé-commente la ligne HTTPException et retire le JSONResponse.
-        # raise HTTPException(status_code=500, detail=f"💥 Erreur summary : {e}")
         return JSONResponse(
             status_code=200,
             content={
@@ -120,73 +127,77 @@ def get_customer_orders_summary(db: Session = Depends(get_db)):
 # ============================================================
 # 2️⃣ Répartition par magasin
 # ============================================================
-
 @router.get("/by-store")
 def get_customer_orders_by_store(db: Session = Depends(get_db)):
     """
-    Retourne la répartition des commandes par magasin (0..n lignes).
+    Répartition des commandes par magasin.
     Source : view_customer_orders_by_store
     """
     try:
         rows = _fetch_all(db, "SELECT * FROM view_customer_orders_by_store")
-        # Normalise / types
-        out = []
-        for r in rows:
-            out.append(
-                {
-                    "store_id": r.get("store_id"),
-                    "store_name": r.get("store_name"),
-                    "total_orders": int(r.get("total_orders") or 0),
-                    "unique_customers": int(r.get("unique_customers") or 0),
-                    "total_revenue": round(float(r.get("total_revenue") or 0.0), 2),
-                    "avg_order_value": round(float(r.get("avg_order_value") or 0.0), 2),
-                    "first_order_date": str(r.get("first_order_date")) if r.get("first_order_date") else None,
-                    "last_order_date": str(r.get("last_order_date")) if r.get("last_order_date") else None,
-                }
-            )
-        return out
-    except Exception as e:
-        # Même stratégie : retourner liste vide plutôt que 500
-        # raise HTTPException(status_code=500, detail=f"💥 Erreur by-store : {e}")
+        return [
+            {
+                "store_id": r.get("store_id"),
+                "store_name": r.get("store_name"),
+                "total_orders": int(r.get("total_orders") or 0),
+                "unique_customers": int(r.get("unique_customers") or 0),
+                "total_revenue": round(float(r.get("total_revenue") or 0.0), 2),
+                "avg_order_value": round(float(r.get("avg_order_value") or 0.0), 2),
+                "first_order_date": (
+                    str(r.get("first_order_date")) if r.get("first_order_date") else None
+                ),
+                "last_order_date": (
+                    str(r.get("last_order_date")) if r.get("last_order_date") else None
+                ),
+            }
+            for r in rows
+        ]
+    except Exception:
         return []
 
 
 # ============================================================
 # 3️⃣ Répartition par produit
 # ============================================================
-
 @router.get("/by-item")
 def get_customer_orders_by_item(db: Session = Depends(get_db)):
     """
-    Retourne la répartition des commandes par produit (0..n lignes).
+    Répartition des commandes par produit.
     Source : view_customer_orders_by_item
     """
     try:
         rows = _fetch_all(db, "SELECT * FROM view_customer_orders_by_item")
-        out = []
+        result = []
         for r in rows:
-            out.append(
-                {
-                    "menu_item_id": r.get("menu_item_id"),
-                    "menu_item_name": r.get("menu_item_name"),
-                    "category": r.get("category"),
-                    "total_qty_sold": int(r.get("total_qty_sold") or 0),
-                    "total_revenue": round(float(r.get("total_revenue") or 0.0), 2),
-                    "total_orders": int(r.get("total_orders") or 0),
-                    "unique_customers": int(r.get("unique_customers") or 0),
-                    "last_order_date": str(r.get("last_order_date")) if r.get("last_order_date") else None,
-                }
-            )
-        return out
-    except Exception as e:
-        # raise HTTPException(status_code=500, detail=f"💥 Erreur by-item : {e}")
+            # Support multiple possible column names coming from different view versions
+            item_name = r.get("item_name") or r.get("menu_item_name") or r.get("menu_item")
+            total_qty = int(r.get("total_quantity") or r.get("total_qty_sold") or r.get("total_qty") or 0)
+            total_spent = round(float(r.get("total_spent") or r.get("total_revenue") or 0.0), 2)
+            result.append({
+                "menu_item_id": r.get("menu_item_id"),
+                # Keep backward-compatible key expected by tests
+                "item_name": item_name,
+                "menu_item_name": item_name,
+                "category": r.get("category"),
+                "total_quantity": total_qty,
+                "total_qty_sold": total_qty,
+                "total_spent": total_spent,
+                "total_revenue": total_spent,
+                "total_orders": int(r.get("total_orders") or 0),
+                "unique_customers": int(r.get("unique_customers") or 0),
+                "last_order_date": (
+                    str(r.get("last_order_date")) if r.get("last_order_date") else None
+                ),
+            })
+
+        return result
+    except Exception:
         return []
 
 
 # ============================================================
-# 4️⃣ Export CSV complet (toutes vues combinées)
+# 4️⃣ Export CSV
 # ============================================================
-
 @router.get("/export-csv")
 def export_customer_orders_csv(db: Session = Depends(get_db)):
     """
@@ -197,7 +208,7 @@ def export_customer_orders_csv(db: Session = Depends(get_db)):
         data_store = _fetch_all(db, "SELECT * FROM view_customer_orders_by_store")
         data_item = _fetch_all(db, "SELECT * FROM view_customer_orders_by_item")
 
-        sections = []
+        sections: list[pd.DataFrame] = []
         if data_summary:
             df = pd.DataFrame(data_summary)
             df.insert(0, "Section", "Summary")
@@ -211,27 +222,20 @@ def export_customer_orders_csv(db: Session = Depends(get_db)):
             df.insert(0, "Section", "By Item")
             sections.append(df)
 
-        if not sections:
-            # Pas une erreur : on retourne un CSV minimal, vide.
-            buffer = io.StringIO()
-            pd.DataFrame(columns=["Section"]).to_csv(buffer, index=False)
-            buffer.seek(0)
+        buffer = io.StringIO()
+        if sections:
+            pd.concat(sections, ignore_index=True).to_csv(buffer, index=False)
         else:
-            df_final = pd.concat(sections, ignore_index=True)
-            buffer = io.StringIO()
-            df_final.to_csv(buffer, index=False)
-            buffer.seek(0)
+            pd.DataFrame(columns=["Section"]).to_csv(buffer, index=False)
+        buffer.seek(0)
 
-        filename = f"customer_orders_export_{pd.Timestamp.now().strftime('%Y%m%d_%H%M%S')}.csv"
-        headers = {"Content-Disposition": f"attachment; filename={filename}"}
-
+        filename = f"customer_orders_export_{pd.Timestamp.now():%Y%m%d_%H%M%S}.csv"
         return StreamingResponse(
             iter([buffer.getvalue()]),
             media_type="text/csv",
-            headers=headers,
+            headers={"Content-Disposition": f"attachment; filename={filename}"},
         )
-    except Exception as e:
-        # Fallback : CSV vide plutôt qu’un 500
+    except Exception:
         buffer = io.StringIO()
         pd.DataFrame(columns=["Section"]).to_csv(buffer, index=False)
         buffer.seek(0)
@@ -245,7 +249,7 @@ def export_customer_orders_csv(db: Session = Depends(get_db)):
 # ============================================================
 # 5️⃣ Healthcheck
 # ============================================================
-
 @router.get("/health")
 def healthcheck():
+    """Simple vérification du module."""
     return {"status": "ok", "module": "customer_orders_dashboard", "version": "13.3"}

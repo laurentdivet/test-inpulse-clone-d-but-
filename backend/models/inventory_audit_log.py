@@ -1,32 +1,42 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-============================================================
-📜 Modèle : InventoryAuditLog (Délice’Go v10.3 Stable ✅)
-------------------------------------------------------------
-Historique des modifications de stock d’un article d’inventaire.
-Chaque entrée enregistre :
- - l’article concerné
- - l’ancienne et la nouvelle quantité
- - la différence
- - l’utilisateur ou processus ayant initié la modification
- - une note éventuelle (raison, commentaire)
-============================================================
+Modèle : InventoryAuditLog (Délice’Go v14.x STABLE)
+--------------------------------------------------
+Journalisation des ajustements de stock :
+
+ - Article concerné
+ - Ancienne et nouvelle quantité
+ - Différence
+ - Utilisateur responsable (ou None si automatique)
+ - Commentaire optionnel
+ - Timestamp MySQL stable
+
+Compatible SQLAlchemy 2.x / MySQL 8.
 """
 
 from __future__ import annotations
+
+from typing import TYPE_CHECKING
+from datetime import datetime
+from decimal import Decimal
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from backend.db import Base
+
+from backend.core.database import Base
+
+if TYPE_CHECKING:
+    from backend.models.inventory_item import InventoryItem
+    from backend.models.user import User
 
 
 class InventoryAuditLog(Base):
     """
     Table : inventory_audit_logs
-    ----------------------------
-    Journal des ajustements de stock pour les articles d’inventaire.
+    Historique complet des corrections / ajustements de stock.
     """
 
     __tablename__ = "inventory_audit_logs"
@@ -44,117 +54,131 @@ class InventoryAuditLog(Base):
     )
 
     # ============================================================
-    # 🧱 Colonnes principales
+    # Colonnes
     # ============================================================
 
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique de l’entrée d’audit",
+        comment="ID unique du log d'audit",
     )
 
     inventory_item_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("inventory_items.id", ondelete="CASCADE", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "inventory_items.id",
+            name="fk_inventoryauditlog_item",
+            ondelete="CASCADE",
+            onupdate="CASCADE",
+        ),
         nullable=False,
-        index=True,
-        comment="Article d’inventaire concerné par l’ajustement",
+        comment="Article concerné par la modification",
     )
 
-    old_qty: Mapped[float] = mapped_column(
-        sa.Float,
+    old_qty: Mapped[Decimal] = mapped_column(
+        sa.Numeric(12, 3),
         nullable=False,
-        server_default=text("0.0"),
-        comment="Quantité avant la modification",
+        server_default=text("0.000"),
+        comment="Quantité avant modification",
     )
 
-    new_qty: Mapped[float] = mapped_column(
-        sa.Float,
+    new_qty: Mapped[Decimal] = mapped_column(
+        sa.Numeric(12, 3),
         nullable=False,
-        server_default=text("0.0"),
-        comment="Quantité après la modification",
+        server_default=text("0.000"),
+        comment="Quantité après modification",
     )
 
-    difference: Mapped[float] = mapped_column(
-        sa.Float,
+    difference: Mapped[Decimal] = mapped_column(
+        sa.Numeric(12, 3),
         nullable=False,
-        server_default=text("0.0"),
-        comment="Écart entre la nouvelle et l’ancienne quantité",
+        server_default=text("0.000"),
+        comment="Écart enregistré",
     )
 
     user_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("users.id", ondelete="SET NULL", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "users.id",
+            name="fk_inventoryauditlog_user",
+            ondelete="SET NULL",
+            onupdate="CASCADE",
+        ),
         nullable=True,
-        index=True,
-        comment="Utilisateur ou processus ayant effectué la modification",
+        comment="Utilisateur responsable (NULL si automatique)",
     )
 
     note: Mapped[str | None] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Raison ou commentaire associé à la modification",
+        comment="Commentaire ou justification",
     )
 
-    created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(),
         nullable=False,
-        server_default=func.now(),
-        comment="Date et heure de l’enregistrement de l’audit",
+        server_default=func.current_timestamp(),
+        comment="Horodatage MySQL",
     )
 
     # ============================================================
-    # 🔗 Relations ORM
+    # Relations ORM
     # ============================================================
 
     inventory_item: Mapped["InventoryItem"] = relationship(
         "InventoryItem",
-        back_populates="audit_entries",  # ✅ renommé pour éviter le conflit avec AlertLog
-        lazy="joined",
-        doc="Article d’inventaire associé à ce log d’audit.",
+        back_populates="audit_entries",
+        lazy="selectin",
     )
 
     user: Mapped["User | None"] = relationship(
         "User",
-        lazy="joined",
-        doc="Utilisateur à l’origine de la modification (si applicable).",
+        back_populates="inventory_audit_logs",
+        lazy="selectin",
     )
 
     # ============================================================
-    # ⚙️ Méthodes utilitaires
+    # Méthodes utilitaires
     # ============================================================
 
-    def compute_difference(self) -> float:
-        """Recalcule la différence entre les quantités ancienne et nouvelle."""
+    def compute_difference(self) -> Decimal:
+        """
+        Calcule: difference = new_qty - old_qty
+        """
         try:
-            self.difference = round(float(self.new_qty or 0.0) - float(self.old_qty or 0.0), 2)
+            d = Decimal(self.new_qty or 0) - Decimal(self.old_qty or 0)
+            self.difference = d.quantize(Decimal("0.001"))
         except Exception:
-            self.difference = 0.0
+            self.difference = Decimal("0.000")
+
         return self.difference
 
+    # ============================================================
+    # Sérialisation
+    # ============================================================
+
     def as_dict(self) -> dict:
-        """Retourne une représentation JSON exploitable (API / dashboard)."""
         return {
             "id": self.id,
             "inventory_item_id": self.inventory_item_id,
             "item_name": getattr(self.inventory_item, "name", None),
-            "old_qty": float(self.old_qty or 0.0),
-            "new_qty": float(self.new_qty or 0.0),
-            "difference": float(self.difference or 0.0),
+            "old_qty": float(self.old_qty or 0),
+            "new_qty": float(self.new_qty or 0),
+            "difference": float(self.difference or 0),
             "user_id": self.user_id,
-            "user_name": getattr(self.user, "username", None),
+            "user_name": getattr(self.user, "username", None) if self.user else None,
             "note": self.note,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
 
     # ============================================================
-    # 🧾 Représentation lisible
+    # Représentation
     # ============================================================
 
     def __repr__(self) -> str:
         return (
-            f"<InventoryAuditLog(id={self.id}, item_id={self.inventory_item_id}, "
-            f"old_qty={self.old_qty}, new_qty={self.new_qty}, "
-            f"diff={self.difference}, user_id={self.user_id}, note='{self.note}')>"
+            f"<InventoryAuditLog(id={self.id}, item={self.inventory_item_id}, "
+            f"old={self.old_qty}, new={self.new_qty}, diff={self.difference}, "
+            f"user={self.user_id}, note='{self.note}')>"
         )

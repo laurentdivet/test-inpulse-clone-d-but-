@@ -25,11 +25,15 @@ def test_orm_mysql_schema_consistency():
         }
 
     orm_tables = set(Base.metadata.tables.keys())
+    
+    # Exclure les vues SQL des tables ORM (elles ne sont pas des tables de base)
+    view_tables = {'forecast_vs_actual_view', 'forecast_vs_actual_summary'}
+    orm_tables_only = orm_tables - view_tables
 
-    missing_in_db = orm_tables - db_tables
+    missing_in_db = orm_tables_only - db_tables
     extra_in_db = db_tables - orm_tables
 
-    print("📊 Tables ORM :", sorted(list(orm_tables)))
+    print("📊 Tables ORM :", sorted(list(orm_tables_only)))
     print("📊 Tables MySQL :", sorted(list(db_tables)))
 
     if missing_in_db:

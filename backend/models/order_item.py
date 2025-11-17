@@ -2,41 +2,43 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-📦 Modèle : OrderItem (version stable harmonisée ✅)
+📦 Modèle : OrderItem (Délice’Go v14.x — SQLAlchemy 2.0 STABLE)
 ------------------------------------------------------------
-Représente une ligne de commande :
- - liée à une commande (Order)
- - liée à un produit vendable (MenuItem)
+Ligne d’une commande interne :
+ - liée à Order (obligatoire)
+ - liée à MenuItem (optionnelle)
  - calcule automatiquement son total TTC
-------------------------------------------------------------
-✅ Aligné ORM ↔ MySQL
-✅ Index et contraintes unifiés
-✅ Compatible validate_schema.py & reset_database.py
 ============================================================
 """
 
 from __future__ import annotations
+
+from decimal import Decimal
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-from backend.db import Base
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
+
+# Base ORM unique
+from backend.core.database import Base
 
 
 class OrderItem(Base):
     """
     Table : order_items
     -------------------
-    Chaque ligne correspond à un produit du menu vendu dans une commande.
+    Lignes d’une commande interne.
     """
 
     __tablename__ = "order_items"
-    __module__ = "backend.models.order_item"  # ✅ corrigé (anciennement .order_items)
+    __module__ = "backend.models.order_item"
 
     __table_args__ = (
-        # ✅ Évite les doublons du même produit dans une commande
-        sa.UniqueConstraint("order_id", "menu_item_id", name="uq_orderitem_unique_pair"),
-        # ✅ Paramètres MySQL
+        sa.UniqueConstraint("order_id", "menu_item_id",
+                            name="uq_orderitem_unique_pair"),
+        sa.Index("ix_orderitem_order_id", "order_id"),
+        sa.Index("ix_orderitem_menu_item_id", "menu_item_id"),
         {
             "mysql_engine": "InnoDB",
             "mysql_charset": "utf8mb4",
@@ -45,119 +47,145 @@ class OrderItem(Base):
     )
 
     # ============================================================
-    # 🧱 Colonnes principales
+    # Colonnes
     # ============================================================
 
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique de la ligne de commande",
+        comment="Identifiant unique",
     )
 
     order_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("orders.id", ondelete="CASCADE", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "orders.id",
+            ondelete="CASCADE",
+            onupdate="CASCADE",
+        ),
         nullable=False,
-        index=True,
-        comment="Référence vers la commande (Order)",
+        comment="Commande parente",
     )
 
     menu_item_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("menu_items.id", ondelete="SET NULL", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "menu_items.id",
+            ondelete="SET NULL",
+            onupdate="CASCADE",
+        ),
         nullable=True,
-        index=True,
-        comment="Produit commandé (MenuItem)",
+        comment="Produit associé",
     )
 
     quantity: Mapped[int] = mapped_column(
-        sa.Integer,
+        sa.Integer(),
         nullable=False,
         server_default=text("1"),
-        comment="Quantité commandée pour ce produit",
+        comment="Quantité",
     )
 
-    unit_price: Mapped[float] = mapped_column(
-        sa.Float,
+    unit_price: Mapped[Decimal] = mapped_column(
+        sa.Numeric(10, 2),
         nullable=False,
-        server_default=text("0.0"),
-        comment="Prix unitaire TTC au moment de la commande",
+        server_default=text("0.00"),
+        comment="Prix unitaire TTC (€)",
     )
 
-    total_price: Mapped[float] = mapped_column(
-        sa.Float,
+    total_price: Mapped[Decimal] = mapped_column(
+        sa.Numeric(12, 2),
         nullable=False,
-        server_default=text("0.0"),
-        comment="Montant total TTC (unit_price × quantity)",
+        server_default=text("0.00"),
+        comment="Total TTC (€)",
     )
 
     created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(),
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Date de création de la ligne de commande",
+        comment="Date de création",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime,
+        sa.DateTime(),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
-        comment="Date de dernière mise à jour",
+        comment="Dernière mise à jour",
     )
 
     # ============================================================
-    # 🔗 Relations ORM
+    # Relations ORM
     # ============================================================
 
-    order: Mapped["Order"] = relationship(  # ✅ corrigé : Order (pas Orders)
+    order: Mapped["Order"] = relationship(
         "Order",
         back_populates="order_items",
         lazy="selectin",
-        doc="Commande (Order) à laquelle appartient cette ligne.",
     )
 
-    menu_item: Mapped["MenuItem"] = relationship(
+    menu_item: Mapped["MenuItem | None"] = relationship(
         "MenuItem",
         back_populates="order_items",
         lazy="selectin",
-        doc="Produit (MenuItem) associé à cette ligne.",
     )
 
     # ============================================================
-    # ⚙️ Méthodes utilitaires
+    # Validations
     # ============================================================
 
-    def compute_total(self) -> float:
-        """Recalcule le total TTC (prix unitaire × quantité)."""
+    @validates("unit_price")
+    @validates("total_price")
+    def _validate_decimal(self, key, value):
+        """Force 2 décimales propres."""
+        if value is None:
+            return Decimal("0.00")
+        if not isinstance(value, Decimal):
+            value = Decimal(str(value))
+        return value.quantize(Decimal("0.01"))
+
+    # ============================================================
+    # Méthodes utilitaires
+    # ============================================================
+
+    def compute_total(self) -> Decimal:
+        """
+        total_price = quantity × unit_price
+        """
+
         try:
-            self.total_price = round(
-                float(self.unit_price or 0.0) * int(self.quantity or 0), 2
-            )
+            q = Decimal(str(self.quantity or 0))
+            p = Decimal(str(self.unit_price or 0))
+            self.total_price = (q * p).quantize(Decimal("0.01"))
         except Exception:
-            self.total_price = 0.0
+            self.total_price = Decimal("0.00")
+
         return self.total_price
 
+    # ============================================================
+    # JSON
+    # ============================================================
+
     def as_dict(self) -> dict:
-        """Retourne une représentation JSON complète de la ligne."""
         return {
             "id": self.id,
             "order_id": self.order_id,
             "menu_item_id": self.menu_item_id,
             "menu_item_name": getattr(self.menu_item, "name", None),
-            "quantity": self.quantity,
-            "unit_price": float(self.unit_price or 0.0),
-            "total_price": float(self.total_price or 0.0),
+            "quantity": int(self.quantity or 0),
+            "unit_price": float(self.unit_price or 0),
+            "total_price": float(self.total_price or 0),
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
     # ============================================================
-    # 🧾 Représentation lisible
+    # Représentation
     # ============================================================
+
     def __repr__(self) -> str:
         return (
             f"<OrderItem(id={self.id}, order_id={self.order_id}, "
             f"menu_item_id={self.menu_item_id}, qty={self.quantity}, "
-            f"unit_price={self.unit_price}, total_price={self.total_price})>"
+            f"unit_price={self.unit_price}, total={self.total_price})>"
         )

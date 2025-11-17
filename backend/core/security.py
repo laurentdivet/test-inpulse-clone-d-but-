@@ -4,11 +4,11 @@ Core Security Utilities
 -----------------------------------------------------
 Gère :
 - Le hachage des mots de passe (bcrypt)
-- La génération et vérification de tokens JWT
-- La validation d’authentification utilisateur
+- La génération et la vérification de tokens JWT
+- La validation d’authentification utilisateur pour FastAPI
 
 Utilisé dans :
-- routes d’authentification (`auth_router.py`)
+- routes d’authentification (`auth.py`)
 - dépendances FastAPI (`get_current_user`)
 """
 
@@ -20,14 +20,16 @@ from passlib.context import CryptContext
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 
-from core.config import settings  # ⚙️ Config centralisée (.env -> BaseSettings)
+from core.config import settings  # ⚙️ Configuration centralisée (.env -> BaseSettings)
 
 # ============================================================
 # 🔐 Configuration globale
 # ============================================================
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+
+# ✅ Chemin correct pour Swagger UI et dépendances OAuth2
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 
 # ============================================================
@@ -35,16 +37,12 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 # ============================================================
 
 def get_password_hash(password: str) -> str:
-    """
-    Retourne le hash bcrypt d’un mot de passe en clair.
-    """
+    """Retourne le hash bcrypt d’un mot de passe en clair."""
     return pwd_context.hash(password)
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """
-    Vérifie si un mot de passe en clair correspond à son hash.
-    """
+    """Vérifie si un mot de passe en clair correspond à son hash."""
     return pwd_context.verify(plain_password, hashed_password)
 
 
@@ -55,19 +53,24 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 def create_access_token(subject: str, expires_delta: Optional[timedelta] = None) -> str:
     """
     Crée un token JWT signé pour un utilisateur donné.
-    - subject : identifiant ou email de l’utilisateur
-    - expires_delta : durée de validité du token
+    :param subject: identifiant ou email de l’utilisateur
+    :param expires_delta: durée de validité du token
+    :return: jeton JWT encodé
     """
     if expires_delta is None:
         expires_delta = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
 
     expire = datetime.utcnow() + expires_delta
-    payload = {"sub": str(subject), "exp": expire}
+    payload = {
+        "sub": str(subject),
+        "exp": expire,
+        "iat": datetime.utcnow(),  # date d’émission
+    }
 
     encoded_jwt = jwt.encode(
         payload,
         settings.SECRET_KEY,
-        algorithm=settings.ALGORITHM
+        algorithm=settings.ALGORITHM,
     )
     return encoded_jwt
 
@@ -85,7 +88,7 @@ def decode_token(token: str) -> Optional[str]:
         )
         return payload.get("sub")
     except JWTError as e:
-        print(f"⚠️ JWT Error: {e}")
+        print(f"⚠️ Erreur JWT : {e}")
         return None
 
 
@@ -102,21 +105,23 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
     if not user_id:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token invalide ou expiré",
+            detail="Token invalide ou expiré. Veuillez vous reconnecter.",
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user_id
 
 
 # ============================================================
-# 🧪 Test manuel
+# 🧪 Exécution locale de test
 # ============================================================
+
 if __name__ == "__main__":
+    print("=== 🔐 TEST LOCAL SECURITY MODULE ===")
     pwd = "demo123"
     hashed = get_password_hash(pwd)
-    print(f"🔐 Hash: {hashed}")
-    print(f"✅ Vérification OK:", verify_password(pwd, hashed))
+    print(f"Hash : {hashed}")
+    print("Vérification OK :", verify_password(pwd, hashed))
 
     token = create_access_token("user@example.com")
-    print(f"🎫 Token généré:\n{token}")
-    print(f"📦 Décodé:", decode_token(token))
+    print(f"\n🎫 Token généré :\n{token}")
+    print(f"📦 Décodé : {decode_token(token)}")

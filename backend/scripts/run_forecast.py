@@ -220,7 +220,6 @@ def main() -> None:
             forecast_horizon=FORECAST_HORIZON,
             predicted_qty=float(df_future["predicted_sales"].sum()),
             predicted_revenue=None,
-            model_version="xgb_v1",
         )
         db.add(forecast_head)
         db.flush()
@@ -233,7 +232,6 @@ def main() -> None:
                 "forecast_date": r["date"],
                 "predicted_qty": float(r["predicted_sales"]),
                 "forecast_horizon": FORECAST_HORIZON,
-                "model_version": "xgb_v1",
             }
             for _, r in df_future.iterrows()
         ]

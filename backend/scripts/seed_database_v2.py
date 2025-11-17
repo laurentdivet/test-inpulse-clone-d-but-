@@ -152,10 +152,9 @@ print("🌤 Données météo insérées.")
 # 📈 SALES FORECASTS (factices pour test)
 # ============================================================
 forecast = SalesForecast(
-    model_version="1.0",
     created_at=now,
-    forecast_date=now.date() + timedelta(days=1),
-    horizon_days=7,
+    date=now.date() + timedelta(days=1),
+    forecast_horizon=7,
     store_id=store_objs[0].id,
 )
 session.add(forecast)

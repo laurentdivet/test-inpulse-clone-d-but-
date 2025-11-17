@@ -17,28 +17,45 @@ Préconditions :
 """
 
 from __future__ import annotations
-import requests
 import pytest
 from decimal import Decimal
+from fastapi.testclient import TestClient
+from backend.main import app
 
-BASE_URL = "http://127.0.0.1:8000/api/internal/customer-orders"
+client = TestClient(app)
+
+
+@pytest.fixture(scope="module")
+def auth_headers():
+    """Crée un utilisateur de test et retourne les headers d'authentification."""
+    # Créer un utilisateur
+    user_data = {"email": "test_co@delicego.fr", "password": "TestPass123!"}
+    reg_res = client.post("/api/auth/register", json=user_data)
+    print(f"🔹 Registration status: {reg_res.status_code}, response: {reg_res.text[:200]}")
+    
+    # Se connecter
+    res = client.post("/api/auth/login", json=user_data)
+    print(f"🔹 Login status: {res.status_code}, response: {res.text[:200]}")
+    
+    if res.status_code != 200:
+        raise Exception(f"Login failed: {res.status_code} - {res.text}")
+    
+    token = res.json()["access_token"]
+    
+    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.mark.order(1)
-def test_customer_orders_summary():
+def test_customer_orders_summary(auth_headers):
     """Teste le endpoint /summary : retour JSON cohérent et sans erreur 500."""
-    url = f"{BASE_URL}/summary"
-    try:
-        response = requests.get(url, timeout=5)
-    except requests.exceptions.RequestException as e:
-        pytest.fail(f"❌ Erreur connexion API: {e}")
+    response = client.get("/api/internal/customer-orders/summary", headers=auth_headers)
 
     assert response.status_code == 200, f"❌ Statut HTTP inattendu: {response.status_code}"
     data = response.json()
 
     # Vérifications de base
     assert isinstance(data, dict), "❌ La réponse n'est pas un objet JSON."
-    for key in ["total_orders", "total_customers", "total_revenue", "avg_basket"]:
+    for key in ["total_orders", "total_customers", "total_revenue", "avg_order_value"]:
         assert key in data, f"❌ Clé manquante dans summary: {key}"
         assert isinstance(data[key], (int, float, Decimal)), f"❌ Valeur invalide pour {key}"
 
@@ -46,13 +63,9 @@ def test_customer_orders_summary():
 
 
 @pytest.mark.order(2)
-def test_customer_orders_by_store():
+def test_customer_orders_by_store(auth_headers):
     """Teste le endpoint /by-store : chaque ligne contient store_name et total_revenue."""
-    url = f"{BASE_URL}/by-store"
-    try:
-        response = requests.get(url, timeout=5)
-    except requests.exceptions.RequestException as e:
-        pytest.fail(f"❌ Erreur connexion API: {e}")
+    response = client.get("/api/internal/customer-orders/by-store", headers=auth_headers)
 
     assert response.status_code == 200, f"❌ Statut HTTP inattendu: {response.status_code}"
     data = response.json()
@@ -69,13 +82,9 @@ def test_customer_orders_by_store():
 
 
 @pytest.mark.order(3)
-def test_customer_orders_by_item():
+def test_customer_orders_by_item(auth_headers):
     """Teste le endpoint /by-item : retour cohérent et valeurs numériques."""
-    url = f"{BASE_URL}/by-item"
-    try:
-        response = requests.get(url, timeout=5)
-    except requests.exceptions.RequestException as e:
-        pytest.fail(f"❌ Erreur connexion API: {e}")
+    response = client.get("/api/internal/customer-orders/by-item", headers=auth_headers)
 
     assert response.status_code == 200, f"❌ Statut HTTP inattendu: {response.status_code}"
     data = response.json()

@@ -1,14 +1,14 @@
 // ============================================================
 // 🍣 Délice’Go – Menu du jour (Frontend React + Vite)
 // ------------------------------------------------------------
-// Récupère les produits depuis le backend FastAPI
-// et les affiche dans une grille stylée TailwindCSS.
-// Intègre le header global responsive (v3.0 sticky + shadow).
+// Affiche le catalogue des produits issus du backend FastAPI.
+// Utilise TailwindCSS pour une présentation claire et responsive.
+// Intègre le header global (v3.0 sticky + shadow).
 // ============================================================
 
 import React, { useEffect, useState } from "react";
 import { fetchCatalog } from "./api";
-import Header from "./components/Header"; // ✅ Header responsive/sticky
+import Header from "./components/Header"; // ✅ Header global responsive
 import "./App.css";
 
 export default function App() {
@@ -17,22 +17,25 @@ export default function App() {
   const [error, setError] = useState("");
 
   // ============================================================
-  // 🔄 Chargement du menu depuis l’API
+  // 🔄 Chargement du menu depuis le backend FastAPI
   // ============================================================
   const loadMenu = async () => {
-    setLoading(true);
-    setError("");
     try {
+      setLoading(true);
+      setError("");
+
       const data = await fetchCatalog();
-      if (Array.isArray(data) && data.length > 0) {
+
+      if (!data || !Array.isArray(data) || data.length === 0) {
+        setError("⚠️ Aucun plat n’est disponible pour le moment.");
+        setItems([]);
+      } else {
         console.log("✅ Données reçues :", data);
         setItems(data);
-      } else {
-        setError("⚠️ Aucun plat n’est disponible pour le moment.");
       }
     } catch (err) {
-      console.error("❌ Erreur chargement menu :", err);
-      setError("❌ Impossible de charger le menu (backend éteint ?)");
+      console.error("❌ Erreur lors du chargement du menu :", err);
+      setError("❌ Impossible de charger le menu (API indisponible ?)");
     } finally {
       setLoading(false);
     }
@@ -45,17 +48,19 @@ export default function App() {
   // ============================================================
   // 🧭 États de chargement / erreur
   // ============================================================
-  if (loading)
+  if (loading) {
     return (
       <>
         <Header />
-        <div className="min-h-screen flex items-center justify-center text-gray-600 pt-24">
-          ⏳ Chargement du menu du jour...
+        <div className="min-h-screen flex flex-col items-center justify-center text-gray-600 pt-24">
+          <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-green-600 mb-4"></div>
+          <p>Chargement du menu du jour...</p>
         </div>
       </>
     );
+  }
 
-  if (error)
+  if (error) {
     return (
       <>
         <Header />
@@ -64,16 +69,19 @@ export default function App() {
         </div>
       </>
     );
+  }
 
   // ============================================================
   // 🧾 Affichage principal
   // ============================================================
   return (
     <>
+    {/* ✅ Header global */}
       <Header />
+
       <main className="min-h-screen bg-gray-50 py-10 px-4 pt-24">
         <h1 className="text-4xl font-extrabold text-center mb-10 text-green-600">
-          🍣 Menu Délice’Go – Fraîcheur du jour
+          🍣 Menu Délice’Go — Fraîcheur du jour
         </h1>
 
         {items.length === 0 ? (
@@ -90,10 +98,18 @@ export default function App() {
                 <h2 className="text-xl font-semibold text-green-700 mb-2">
                   {item.name}
                 </h2>
-                <p className="text-sm text-gray-500 mb-3">{item.category}</p>
+
+                {item.category && (
+                  <p className="text-sm text-gray-500 mb-3">{item.category}</p>
+                )}
+
                 <p className="text-lg font-bold text-gray-900">
-                  {Number(item.selling_price).toFixed(2)} €
+                  {item.selling_price
+                    ? Number(item.selling_price).toFixed(2)
+                    : "—"}{" "}
+                  €
                 </p>
+
                 {item.ean && (
                   <p className="text-xs text-gray-400 mt-2">EAN : {item.ean}</p>
                 )}

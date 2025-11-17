@@ -2,28 +2,38 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🧾 Modèle : BOM (Délice’Go v10.3 Stable ✅)
+📦 Modèle : BOM (Bill of Materials) – Délice’Go v14.x STABLE
 ------------------------------------------------------------
-Représente une nomenclature (Bill of Materials) associée
-à un produit fini (MenuItem).
+Nomenclature de production d’un produit fini (MenuItem).
 
-Chaque BOM contient plusieurs BOMItem (ingrédients et quantités).
+ - Compatible SQLAlchemy 2.0
+ - Relations cohérentes avec MenuItem et BOMItem
+ - Support multi-versions
+ - Alembic autogenerate OK
 ============================================================
 """
 
 from __future__ import annotations
+from typing import TYPE_CHECKING
+from datetime import datetime
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from backend.db import Base
+from sqlalchemy.sql import func, text
+
+# Base unique
+from backend.core.database import Base
+
+if TYPE_CHECKING:
+    from backend.models.menu_item import MenuItem
+    from backend.models.bom_item import BOMItem
 
 
 class BOM(Base):
     """
     Table : boms
-    -------------
-    Nomenclature de production pour un MenuItem donné.
+    Nomenclature de production (v1, v2, …).
     """
 
     __tablename__ = "boms"
@@ -31,7 +41,7 @@ class BOM(Base):
 
     __table_args__ = (
         sa.UniqueConstraint("menu_item_id", "version", name="uq_bom_menuitem_version"),
-        sa.Index("ix_bom_menu_item_id", "menu_item_id"),
+        sa.Index("ix_bom_menu_item", "menu_item_id"),
         sa.Index("ix_bom_version", "version"),
         {
             "mysql_engine": "InnoDB",
@@ -41,67 +51,68 @@ class BOM(Base):
     )
 
     # ============================================================
-    # 🧱 Colonnes principales
+    # Colonnes
     # ============================================================
 
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique de la nomenclature",
+        comment="Identifiant unique de la nomenclature"
     )
 
     menu_item_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("menu_items.id", ondelete="CASCADE", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "menu_items.id",
+            name="fk_bom_menu_item",
+            ondelete="CASCADE",
+            onupdate="CASCADE",
+        ),
         nullable=False,
-        index=True,
-        comment="Produit fini associé à cette nomenclature",
+        comment="Produit fini associé"
     )
 
     version: Mapped[int] = mapped_column(
         sa.Integer,
         nullable=False,
         server_default=text("1"),
-        comment="Numéro de version de la nomenclature (1, 2, ...)",
+        comment="Version de la recette / nomenclature"
     )
 
-    description: Mapped[str | None] = mapped_column(
+    name: Mapped[str | None] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Description libre ou note technique sur la nomenclature",
+        comment="Nom optionnel de la version"
     )
 
     is_active: Mapped[bool] = mapped_column(
-        mysql.TINYINT(1),
+        sa.Boolean,
         nullable=False,
         server_default=text("1"),
-        comment="Indique si cette nomenclature est active",
+        comment="Version active ?"
     )
 
-    created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
         nullable=False,
-        server_default=func.now(),
-        comment="Date de création de la nomenclature",
+        server_default=func.current_timestamp(),
     )
 
-    updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
-        comment="Dernière mise à jour de la nomenclature",
     )
 
     # ============================================================
-    # 🔗 Relations ORM
+    # Relations
     # ============================================================
 
     menu_item: Mapped["MenuItem"] = relationship(
         "MenuItem",
         back_populates="boms",
         lazy="selectin",
-        doc="Produit fini associé à cette nomenclature.",
     )
 
     bom_items: Mapped[list["BOMItem"]] = relationship(
@@ -109,38 +120,24 @@ class BOM(Base):
         back_populates="bom",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Liste des ingrédients (BOMItem) composant cette nomenclature.",
     )
 
     # ============================================================
-    # ⚙️ Méthodes utilitaires
+    # Utils
     # ============================================================
 
-    def total_cost(self) -> float:
-        """Calcule le coût total de la nomenclature (somme des ingrédients × coût unitaire)."""
-        try:
-            return round(sum(item.total_cost() for item in self.bom_items), 2)
-        except Exception:
-            return 0.0
-
     def as_dict(self) -> dict:
-        """Représentation sérialisée complète."""
         return {
             "id": self.id,
             "menu_item_id": self.menu_item_id,
             "menu_item_name": getattr(self.menu_item, "name", None),
             "version": self.version,
-            "description": self.description,
+            "name": self.name,
             "is_active": bool(self.is_active),
-            "total_cost": self.total_cost(),
-            "items": [bi.as_dict() for bi in self.bom_items],
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+            "item_count": len(self.bom_items or []),
+            "created_at": self.created_at.isoformat(),
+            "updated_at": self.updated_at.isoformat(),
         }
-
-    # ============================================================
-    # 🧾 Représentation lisible
-    # ============================================================
 
     def __repr__(self) -> str:
         return (

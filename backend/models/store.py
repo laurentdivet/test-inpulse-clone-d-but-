@@ -2,39 +2,33 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🏪 Modèle : Store (Délice’Go v10.4 Stable ✅)
+🏪 Modèle : Store (Délice’Go v14.x Stable — ORM FIX)
 ------------------------------------------------------------
-Représente un point de vente physique (magasin, corner,
-ou laboratoire de production).
-
-Chaque store est lié à :
- - des ventes (Sale)
- - des commandes internes (Order)
- - des commandes clients web (CustomerOrder)
- - des achats fournisseurs (Purchase)
- - des commandes fournisseurs (SupplierOrder)
- - des stocks (InventoryItem + StockMovement)
- - des lots de production (ProductionBatch)
- - des prévisions (SalesForecast & ForecastDetail)
- - des créneaux de livraison (DeliverySlot)
+Point de vente physique ou laboratoire de production.
+Compatible avec :
+ - commandes internes
+ - ventes
+ - achats
+ - inventaire
+ - production
+ - prévisions
+ - e-commerce
 ============================================================
 """
 
 from __future__ import annotations
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from backend.db import Base
+
+# Base ORM unique du projet
+from backend.core.database import Base
 
 
 class Store(Base):
-    """
-    Table : stores
-    ------------------------
-    Représente un point de vente (supermarché, corner ou laboratoire),
-    relié aux ventes, commandes, achats, stocks, production et prévisions.
-    """
+    """Représente un point de vente ou laboratoire Délice’Go."""
 
     __tablename__ = "stores"
     __module__ = "backend.models.store"
@@ -52,187 +46,175 @@ class Store(Base):
     )
 
     # ============================================================
-    # 🧱 Colonnes principales
+    # IDENTITÉ
     # ============================================================
 
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique du point de vente",
+        comment="ID unique du point de vente",
     )
 
     code: Mapped[str] = mapped_column(
-        sa.String(50),
-        nullable=False,
+        sa.String(50, collation="utf8mb4_unicode_ci"),
+        nullable=True,
         unique=True,
         index=True,
-        comment="Code unique du magasin (ex: STR001)",
+        comment="Code magasin (ex : STR001, LAB001)",
     )
 
     name: Mapped[str] = mapped_column(
-        sa.String(100),
+        sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=False,
         unique=True,
         index=True,
-        comment="Nom du point de vente (ex: Carrefour Bergerac)",
+        comment="Nom du magasin ou laboratoire",
     )
 
     store_type: Mapped[str | None] = mapped_column(
-        sa.String(50),
+        sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Type du point de vente (ex: corner, laboratoire, magasin)",
+        comment="Type : magasin / corner / laboratoire",
     )
 
     city: Mapped[str | None] = mapped_column(
-        sa.String(100),
+        sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Ville ou zone géographique",
     )
 
     address: Mapped[str | None] = mapped_column(
-        sa.String(255),
+        sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Adresse complète du point de vente",
     )
 
     postal_code: Mapped[str | None] = mapped_column(
-        sa.String(10),
+        sa.String(10, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Code postal du point de vente",
     )
 
     is_active: Mapped[bool] = mapped_column(
-        sa.Boolean,
+        mysql.TINYINT(1),
         nullable=False,
         server_default=text("1"),
-        comment="Indique si le point de vente est actif",
+        comment="1 = actif, 0 = désactivé",
     )
 
     # ============================================================
-    # 🕓 Métadonnées
+    # HORODATAGE
     # ============================================================
 
     created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
+        sa.DateTime(),
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Date de création du point de vente",
     )
 
     updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
+        sa.DateTime(),
         nullable=False,
-        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
-        comment="Dernière mise à jour du point de vente",
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
     )
 
     # ============================================================
-    # 🔗 Relations ORM
+    # RELATIONS ORM
     # ============================================================
 
+    # Commandes internes
     orders: Mapped[list["Order"]] = relationship(
         "Order",
         back_populates="store",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
     )
 
+    # Ventes
     sales: Mapped[list["Sale"]] = relationship(
         "Sale",
         back_populates="store",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
     )
 
+    # Inventaire
     inventory_items: Mapped[list["InventoryItem"]] = relationship(
         "InventoryItem",
         back_populates="store",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
     )
 
+    # Mouvements de stock — magasin source
     stock_movements_source: Mapped[list["StockMovement"]] = relationship(
         "StockMovement",
         foreign_keys="[StockMovement.source_store_id]",
         back_populates="source_store",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
     )
 
+    # Mouvements de stock — magasin destination
     stock_movements_dest: Mapped[list["StockMovement"]] = relationship(
         "StockMovement",
         foreign_keys="[StockMovement.destination_store_id]",
         back_populates="destination_store",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
     )
 
+    # Achats fournisseurs
     purchases: Mapped[list["Purchase"]] = relationship(
         "Purchase",
         back_populates="store",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
     )
 
+    # Commandes fournisseurs
     supplier_orders: Mapped[list["SupplierOrder"]] = relationship(
         "SupplierOrder",
         back_populates="store",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
     )
 
+    # Lots de production
     production_batches: Mapped[list["ProductionBatch"]] = relationship(
         "ProductionBatch",
         back_populates="store",
-        cascade="all, delete-orphan",
         lazy="selectin",
+        cascade="all, delete-orphan",
     )
 
+    # Prévisions agrégées
     forecasts: Mapped[list["SalesForecast"]] = relationship(
         "SalesForecast",
         back_populates="store",
-        cascade="all, delete-orphan",
         lazy="selectin",
+        cascade="all, delete-orphan",
     )
 
+    # Prévisions détaillées
     forecast_details: Mapped[list["ForecastDetail"]] = relationship(
         "ForecastDetail",
         back_populates="store",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
     )
 
+    # Commandes clients e-commerce
     customer_orders: Mapped[list["CustomerOrder"]] = relationship(
         "CustomerOrder",
         back_populates="store",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
     )
 
+    # Créneaux de livraison
     delivery_slots: Mapped[list["DeliverySlot"]] = relationship(
         "DeliverySlot",
         back_populates="store",
-        cascade="all, delete-orphan",
-        passive_deletes=True,
         lazy="selectin",
+        cascade="all, delete-orphan",
     )
 
     # ============================================================
-    # 🧮 Méthodes utilitaires
+    # UTILITAIRES
     # ============================================================
 
     def as_dict(self) -> dict:
-        """Retourne une représentation simplifiée du point de vente."""
         return {
             "id": self.id,
             "code": self.code,

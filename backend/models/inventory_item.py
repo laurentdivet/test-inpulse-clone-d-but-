@@ -1,36 +1,44 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-============================================================
-📦 Modèle : InventoryItem (Délice’Go v10.3 Stable ✅)
-------------------------------------------------------------
-Représente un article en stock (matière première, emballage,
-produit semi-fini ou menu fini).
+Modèle ORM : InventoryItem (Délice’Go v14.x STABLE)
+--------------------------------------------------
+Article d’inventaire :
 
-Chaque article appartient à un point de vente
-(magasin ou laboratoire de production) et peut être relié à :
- - des fournisseurs (SupplierItem)
- - des achats (Purchase)
- - des mouvements de stock (StockMovement)
- - des alertes (AlertLog)
- - des journaux d’audit (InventoryAuditLog)
-============================================================
+ - matière première
+ - emballage
+ - produit semi-fini
+ - produit fini
+
+Compatible MySQL 8 + SQLAlchemy 2.x + Pipeline Stock.
 """
 
 from __future__ import annotations
+
+from typing import TYPE_CHECKING
+from datetime import datetime
+from decimal import Decimal
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from backend.db import Base
+
+from backend.core.database import Base
+
+if TYPE_CHECKING:
+    from backend.models.store import Store
+    from backend.models.supplier_item import SupplierItem
+    from backend.models.purchase import Purchase
+    from backend.models.stock_movement import StockMovement
+    from backend.models.alert_log import AlertLog
+    from backend.models.inventory_audit_log import InventoryAuditLog
 
 
 class InventoryItem(Base):
     """
     Table : inventory_items
-    -----------------------
-    Articles d’inventaire (matières premières, emballages,
-    produits semi-finis ou finis).
+    Article d'inventaire (aliment, emballage, semi-fini, produit fini).
     """
 
     __tablename__ = "inventory_items"
@@ -49,7 +57,7 @@ class InventoryItem(Base):
     )
 
     # ============================================================
-    # 🧱 Colonnes principales
+    # Colonnes principales
     # ============================================================
 
     id: Mapped[int] = mapped_column(
@@ -63,158 +71,155 @@ class InventoryItem(Base):
         sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=False,
         unique=True,
-        index=True,
-        comment="Nom complet de l'article (ex : Riz Basmati, Boîte 1 L, etc.)",
+        comment="Nom de l'article",
     )
 
     ean: Mapped[str | None] = mapped_column(
         sa.String(13, collation="utf8mb4_unicode_ci"),
         nullable=True,
         unique=True,
-        index=True,
-        comment="Code-barres EAN13 si applicable",
+        comment="Code EAN (optionnel)",
     )
 
     category: Mapped[str | None] = mapped_column(
         sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Catégorie de l'article (aliment, emballage, boisson, etc.)",
+        comment="Catégorie (matière première, emballage...)",
     )
 
     reference_type: Mapped[str | None] = mapped_column(
         sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Type de référence (ingredient, menu_item, emballage, etc.)",
+        comment="Type de référence (ingredient, menu_item, etc.)",
     )
 
     reference_name: Mapped[str | None] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Nom de la référence source (MenuItem / Ingredient / Produit fini)",
+        comment="Nom lisible de la référence liée",
     )
 
     unit: Mapped[str] = mapped_column(
         sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=False,
         server_default=text("'unit'"),
-        comment="Unité de mesure principale (ex : kg, L, pièce)",
+        comment="Unité de stock (kg, L, pièce...)",
     )
 
-    unit_price: Mapped[float] = mapped_column(
-        sa.Float,
+    unit_price: Mapped[Decimal] = mapped_column(
+        sa.Numeric(10, 3),
         nullable=False,
-        server_default=text("0.0"),
-        comment="Prix unitaire moyen estimé (€ par unité)",
+        server_default=text("0.000"),
+        comment="Coût unitaire moyen",
     )
 
-    quantity: Mapped[float] = mapped_column(
-        sa.Float,
+    quantity: Mapped[Decimal] = mapped_column(
+        sa.Numeric(12, 3),
         nullable=False,
-        server_default=text("0.0"),
-        comment="Quantité actuellement en stock",
+        server_default=text("0.000"),
+        comment="Quantité en stock",
     )
 
-    reorder_threshold: Mapped[float | None] = mapped_column(
-        sa.Float,
+    reorder_threshold: Mapped[Decimal | None] = mapped_column(
+        sa.Numeric(12, 3),
         nullable=True,
-        comment="Seuil de réapprovisionnement (alerte si stock < seuil)",
+        comment="Seuil de réassort",
     )
 
     store_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("stores.id", ondelete="CASCADE", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "stores.id",
+            name="fk_inventory_item_store",
+            ondelete="CASCADE",
+            onupdate="CASCADE",
+        ),
         nullable=True,
-        index=True,
-        comment="Point de vente auquel appartient l’article",
+        comment="Magasin ou labo propriétaire du stock",
     )
 
-    created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
         nullable=False,
-        server_default=func.now(),
-        comment="Date d’ajout de l’article",
+        server_default=func.current_timestamp(),
+        comment="Date de création",
     )
 
-    updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True),
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
-        comment="Dernière mise à jour de l’article",
+        comment="Dernière mise à jour",
     )
 
     # ============================================================
-    # 🔗 Relations ORM
+    # Relations ORM
     # ============================================================
 
-    store: Mapped["Store"] = relationship(
+    store: Mapped["Store | None"] = relationship(
         "Store",
         back_populates="inventory_items",
-        lazy="joined",
+        lazy="selectin",
     )
 
     supplier_items: Mapped[list["SupplierItem"]] = relationship(
         "SupplierItem",
         back_populates="inventory_item",
-        cascade="all, delete-orphan",
         lazy="selectin",
+        cascade="all, delete-orphan",
     )
 
     purchases: Mapped[list["Purchase"]] = relationship(
         "Purchase",
         back_populates="inventory_item",
-        cascade="all, delete-orphan",
         lazy="selectin",
+        cascade="all, delete-orphan",
     )
 
     movements: Mapped[list["StockMovement"]] = relationship(
         "StockMovement",
         back_populates="item",
-        cascade="all, delete-orphan",
         lazy="selectin",
+        cascade="all, delete-orphan",
     )
 
     alert_logs: Mapped[list["AlertLog"]] = relationship(
         "AlertLog",
         back_populates="inventory_item",
-        cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Alertes ou anomalies associées à cet article (ex : stock négatif, rupture, etc.).",
+        cascade="save-update, merge",
     )
 
     audit_entries: Mapped[list["InventoryAuditLog"]] = relationship(
         "InventoryAuditLog",
         back_populates="inventory_item",
-        cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Historique des ajustements de stock liés à cet article (InventoryAuditLog).",
+        cascade="all, delete-orphan",
     )
 
     # ============================================================
-    # ⚙️ Méthodes utilitaires
+    # Utilitaires
     # ============================================================
 
     def compute_stock_value(self) -> float:
-        """Retourne la valeur totale du stock (quantity × unit_price)."""
         try:
-            return round(float(self.unit_price or 0.0) * float(self.quantity or 0.0), 2)
+            return round(float(self.unit_price or 0) * float(self.quantity or 0), 2)
         except Exception:
             return 0.0
 
     def needs_reorder(self) -> bool:
-        """Renvoie True si le stock est en dessous du seuil de réapprovisionnement."""
         try:
             if self.reorder_threshold is None:
                 return False
-            return float(self.quantity or 0.0) < float(self.reorder_threshold or 0.0)
+            return float(self.quantity or 0) < float(self.reorder_threshold or 0)
         except Exception:
             return False
 
     # ============================================================
-    # 🧮 Sérialisation
+    # Sérialisation
     # ============================================================
 
     def as_dict(self) -> dict:
-        """Retourne une représentation simplifiée pour API / dashboard."""
         return {
             "id": self.id,
             "name": self.name,
@@ -223,25 +228,30 @@ class InventoryItem(Base):
             "reference_type": self.reference_type,
             "reference_name": self.reference_name,
             "unit": self.unit,
-            "unit_price": float(self.unit_price or 0.0),
-            "quantity": float(self.quantity or 0.0),
-            "reorder_threshold": self.reorder_threshold,
+            "unit_price": float(self.unit_price or 0),
+            "quantity": float(self.quantity or 0),
+            "reorder_threshold": (
+                float(self.reorder_threshold or 0) if self.reorder_threshold else None
+            ),
             "store_id": self.store_id,
-            "store_name": getattr(self.store, "name", None),
+            "store_name": getattr(self.store, "name", None) if self.store else None,
             "stock_value": self.compute_stock_value(),
             "needs_reorder": self.needs_reorder(),
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+            "created_at": (
+                self.created_at.isoformat() if self.created_at else None
+            ),
+            "updated_at": (
+                self.updated_at.isoformat() if self.updated_at else None
+            ),
         }
 
     # ============================================================
-    # 🧾 Représentation lisible
+    # Représentation
     # ============================================================
 
     def __repr__(self) -> str:
         return (
-            f"<InventoryItem(id={self.id}, name='{self.name}', "
-            f"category='{self.category}', unit='{self.unit}', "
-            f"price={self.unit_price}, qty={self.quantity}, "
-            f"threshold={self.reorder_threshold}, store_id={self.store_id})>"
+            f"<InventoryItem id={self.id} name='{self.name}' "
+            f"unit='{self.unit}' qty={self.quantity} "
+            f"price={self.unit_price} store={self.store_id}>"
         )

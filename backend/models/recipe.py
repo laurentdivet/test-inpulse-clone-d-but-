@@ -2,33 +2,44 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🍳 Modèle : Recipe (Délice’Go v10.3 Stable ✅)
+🍳 Modèle : Recipe (Délice’Go v14.x FINAL — ORM 2.0 Stable)
 ------------------------------------------------------------
-Représente une recette associée à un produit vendable (MenuItem).
-
-Chaque recette contient plusieurs RecipeIngredient (ingrédients + quantités)
-et permet de calculer automatiquement le coût total de production.
+Recette associée à un produit vendable (MenuItem).
 
 Relations :
- - MenuItem → recette principale du produit vendu (FK : menu_items.recipe_id)
- - RecipeIngredient → liste des ingrédients et quantités
+ - MenuItem (1:1)
+ - RecipeIngredient (1:N)
+
+Compatible :
+ - SQLAlchemy 2.0 (Mapped[...] strict)
+ - Alembic autogenerate
+ - validate_schema.py
 ============================================================
 """
 
 from __future__ import annotations
+
 from decimal import Decimal
+from typing import TYPE_CHECKING
+from datetime import datetime
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from backend.db import Base
+from sqlalchemy.sql import func, text
+
+# Base ORM unique
+from backend.core.database import Base
+
+if TYPE_CHECKING:
+    from backend.models.menu_item import MenuItem
+    from backend.models.recipe_ingredient import RecipeIngredient
 
 
 class Recipe(Base):
     """
     Table : recipes
-    ----------------
-    Contient les définitions des recettes associées aux produits vendables.
+    Recette complète associée à un produit vendable (MenuItem).
     """
 
     __tablename__ = "recipes"
@@ -44,54 +55,55 @@ class Recipe(Base):
     )
 
     # ============================================================
-    # 🧱 Colonnes principales
+    # Colonnes principales
     # ============================================================
+
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique de la recette",
+        comment="ID unique de la recette",
     )
 
     name: Mapped[str] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=False,
         unique=True,
-        comment="Nom de la recette (ex: Pizza Margherita, Sauce Tomate Maison)",
+        comment="Nom complet de la recette",
     )
 
     description: Mapped[str | None] = mapped_column(
         sa.Text(collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Description libre ou instructions de préparation",
+        comment="Description détaillée / instructions",
     )
 
     # ============================================================
-    # 🕒 Métadonnées
+    # Horodatage
     # ============================================================
-    created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
+
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Date de création de la recette",
     )
 
-    updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
-        comment="Dernière mise à jour de la recette",
     )
 
     # ============================================================
-    # 🔗 Relations ORM
+    # Relations ORM
     # ============================================================
+
     menu_item: Mapped["MenuItem | None"] = relationship(
         "MenuItem",
         back_populates="recipe",
-        uselist=False,
         lazy="selectin",
-        doc="Produit vendable associé à cette recette (relation 1↔1).",
+        uselist=False,
+        doc="Produit vendable associé (1:1).",
     )
 
     recipe_ingredients: Mapped[list["RecipeIngredient"]] = relationship(
@@ -99,46 +111,38 @@ class Recipe(Base):
         back_populates="recipe",
         cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Ingrédients utilisés dans cette recette et leurs quantités.",
+        doc="Ingrédients de la recette (1:N).",
     )
 
     # ============================================================
-    # ⚙️ Méthodes utilitaires
+    # Méthodes utilitaires
     # ============================================================
+
     def total_cost(self) -> Decimal:
-        """
-        Calcule le coût total de la recette :
-        Somme du coût total de chaque RecipeIngredient.
-        Retourne Decimal('0.00') si aucune donnée ou erreur.
-        """
+        """Somme des coûts des RecipeIngredient."""
         try:
-            if not self.recipe_ingredients:
-                return Decimal("0.00")
-            total = sum(
-                (ri.total_cost() or Decimal("0.00"))
-                for ri in self.recipe_ingredients
-                if hasattr(ri, "total_cost")
-            )
-            return Decimal(total).quantize(Decimal("0.01"))
-        except Exception as e:
-            print(f"[WARN] Erreur calcul coût recette '{self.name}': {e}")
+            total = Decimal("0.00")
+            for ri in self.recipe_ingredients or []:
+                if hasattr(ri, "total_cost"):
+                    val = ri.total_cost() or Decimal("0.00")
+                    total += Decimal(val)
+            return total.quantize(Decimal("0.01"))
+        except Exception:
             return Decimal("0.00")
 
     def ingredient_count(self) -> int:
-        """Retourne le nombre total d’ingrédients utilisés dans la recette."""
         return len(self.recipe_ingredients or [])
 
     def average_ingredient_cost(self) -> float:
-        """Retourne le coût moyen par ingrédient (utile pour les statistiques)."""
-        count = self.ingredient_count()
         total = float(self.total_cost() or 0.0)
-        return round(total / count, 2) if count > 0 else 0.0
+        count = self.ingredient_count()
+        return round(total / count, 2) if count else 0.0
 
     # ============================================================
-    # 🧮 Sérialisation
+    # Sérialisation
     # ============================================================
+
     def as_dict(self) -> dict:
-        """Retourne une version sérialisable pour API ou dashboard."""
         return {
             "id": self.id,
             "name": self.name,
@@ -149,18 +153,25 @@ class Recipe(Base):
             "total_cost": float(self.total_cost() or 0.0),
             "average_ingredient_cost": self.average_ingredient_cost(),
             "ingredients": [
-                ri.as_dict() for ri in self.recipe_ingredients
-            ] if self.recipe_ingredients else [],
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+                ri.as_dict()
+                for ri in (self.recipe_ingredients or [])
+                if hasattr(ri, "as_dict")
+            ],
+            "created_at": (
+                self.created_at.isoformat() if self.created_at else None
+            ),
+            "updated_at": (
+                self.updated_at.isoformat() if self.updated_at else None
+            ),
         }
 
     # ============================================================
-    # 🧾 Représentation lisible
+    # Représentation lisible
     # ============================================================
+
     def __repr__(self) -> str:
         return (
             f"<Recipe(id={self.id}, name='{self.name}', "
             f"ingredients={self.ingredient_count()}, "
-            f"total_cost={self.total_cost():.2f} €)>"
+            f"total_cost={self.total_cost():.2f})>"
         )

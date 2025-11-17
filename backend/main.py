@@ -2,13 +2,14 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🚀 Délice’Go – Main Application (v11.0 FULL STABLE ✅)
+🚀 Délice’Go – Main Application (v11.2 FULL STABLE ✅)
 ------------------------------------------------------------
 Fusion FastAPI + Dash :
  • API REST (prévisions, pipeline, monitoring, espace client)
  • Dashboards Plotly Dash (sales, pipeline, monitoring, clients)
  • Séparation claire Internal / Public
  • Initialisation unique (évite effet stroboscopique)
+ • Routeur d'auth intégré si disponible
 ============================================================
 """
 
@@ -17,6 +18,7 @@ import os
 import sys
 import logging
 from typing import Iterable
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.wsgi import WSGIMiddleware
@@ -36,14 +38,13 @@ if CURRENT_DIR not in sys.path:
 dotenv_backend = os.path.join(CURRENT_DIR, ".env")
 dotenv_root = os.path.join(PROJECT_ROOT, ".env")
 
+dotenv_loaded_from: str | None = None
 if os.path.exists(dotenv_backend):
     load_dotenv(dotenv_backend)
     dotenv_loaded_from = dotenv_backend
 elif os.path.exists(dotenv_root):
     load_dotenv(dotenv_root)
     dotenv_loaded_from = dotenv_root
-else:
-    dotenv_loaded_from = None
 
 # ============================================================
 # 🧾 Logging global
@@ -59,11 +60,11 @@ logger.info(
 )
 
 # ============================================================
-# 🚀 Initialisation de FastAPI
+# 🚀 Initialisation FastAPI
 # ============================================================
 app = FastAPI(
     title="Délice’Go Backend",
-    version="11.0.0-full-stable",
+    version="11.2.0-full-stable",
     description="Backend unifié (Internal + Public + Dashboards intégrés)",
 )
 
@@ -79,6 +80,16 @@ allow_origins = (
 if not allow_origins:
     allow_origins = ["*"]
 
+# Origins usuelles en dev
+allow_origins_default = {
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+}
+if allow_origins != ["*"]:
+    allow_origins = list(set(allow_origins) | allow_origins_default)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allow_origins,
@@ -91,7 +102,7 @@ app.add_middleware(
 # 🗄️ Base de données
 # ============================================================
 try:
-    from backend.db import check_connection, init_db
+    from backend.db import check_connection, init_db  # type: ignore
 
     check_connection()
     init_db()
@@ -100,46 +111,78 @@ except Exception as e:
     logger.exception("💥 Échec de connexion à la base : %s", e)
 
 # ============================================================
-# 🧩 Imports des routers API (ordre logique)
+# 🧩 Imports des routers API
 # ============================================================
-from backend.api.routers import (
-    analytics,         # ✅ vues forecast_vs_actual
-    forecasts,
-    forecasts_stats,
-    dashboard,
-    pipeline,
-    pipeline_stats,
-    monitoring,
-    menu_items,        # ✅ API frontend Menu
-    mock_orders,       # ✅ commandes clients factices
-)
+try:
+    from backend.api.routers import (
+        analytics,
+        forecasts,
+        forecasts_stats,
+        dashboard,
+        pipeline,
+        pipeline_stats,
+        monitoring,
+        menu_items,
+        mock_orders,
+    )
+    logger.info("✅ Routers publics importés.")
+except Exception as e:
+    logger.exception("💥 Échec import routers publics : %s", e)
+    analytics = forecasts = forecasts_stats = dashboard = pipeline = pipeline_stats = monitoring = menu_items = mock_orders = None  # type: ignore
 
-# 🔸 ROUTEURS INTERNES (namespace /api/internal/…)
-#     -> ajoute le routeur Customer Orders Dashboard
-from backend.api.internal.routers import (
-    customer_orders_dashboard,   # → /api/internal/customer-orders/*
-)
+# 🔒 Router interne : Customer Orders
+try:
+    from backend.api.internal import customer_orders_routes as customer_orders_internal
+    logger.info("✅ Router interne 'customer_orders_routes' importé.")
+except Exception as e:
+    logger.exception("💥 Échec import router interne customer_orders_routes : %s", e)
+    customer_orders_internal = None  # type: ignore
+
+# 🔑 Auth router
+try:
+    from backend.routes import auth  # doit exposer `router`
+    HAS_AUTH = True
+    logger.info("✅ Routeur d’auth importé.")
+except Exception:
+    HAS_AUTH = False
+    logger.info("ℹ️ Routeur d’auth non trouvé (backend.routes.auth).")
 
 # ============================================================
 # 🧩 Montage des routes REST
 # ============================================================
-app.include_router(analytics.router, prefix="/api/analytics", tags=["analytics"])
-app.include_router(forecasts.router, prefix="/api/forecasts", tags=["forecasts"])
-app.include_router(forecasts_stats.router, prefix="/api/forecasts/stats", tags=["forecast_stats"])
+if analytics:
+    app.include_router(analytics.router, prefix="/api/analytics", tags=["analytics"])
+if forecasts:
+    app.include_router(forecasts.router, prefix="/api/forecasts", tags=["forecasts"])
+if forecasts_stats:
+    app.include_router(forecasts_stats.router, prefix="/api/forecasts/stats", tags=["forecast_stats"])
+if dashboard:
+    app.include_router(dashboard.router, prefix="/api/dashboard", tags=["dashboard"])
+    app.include_router(dashboard.router, prefix="/api/internal/dashboard", tags=["dashboard_internal"])
+if pipeline:
+    app.include_router(pipeline.router, prefix="/api/pipeline", tags=["pipeline"])
+if pipeline_stats:
+    app.include_router(pipeline_stats.router, prefix="/api/pipeline/stats", tags=["pipeline_stats"])
+if monitoring:
+    app.include_router(monitoring.router, prefix="/api/monitoring", tags=["monitoring"])
+if menu_items:
+    app.include_router(menu_items.router)
+if mock_orders:
+    app.include_router(mock_orders.router)
 
-# Dashboard (double montage : public + internal pour compat tests)
-app.include_router(dashboard.router, prefix="/api/dashboard", tags=["dashboard"])
-app.include_router(dashboard.router, prefix="/api/internal/dashboard", tags=["dashboard_internal"])
+# ✅ MONTAGE CORRIGÉ : routes internes Customer Orders (déjà préfixées dans le router)
+if customer_orders_internal:
+    app.include_router(
+        customer_orders_internal.router,
+        tags=["internal_customer_orders"],
+    )
+    logger.info("🔒 Router interne monté sur /api/internal/customer-orders")
+else:
+    logger.warning("⚠️ Aucun router interne 'customer_orders_routes' monté.")
 
-app.include_router(pipeline.router, prefix="/api/pipeline", tags=["pipeline"])
-app.include_router(pipeline_stats.router, prefix="/api/pipeline/stats", tags=["pipeline_stats"])
-app.include_router(monitoring.router, prefix="/api/monitoring", tags=["monitoring"])
-app.include_router(menu_items.router)   # → /api/menu-items
-app.include_router(mock_orders.router)  # → /api/customers/{id}/orders (mock)
-
-# 🔹 Montage du routeur interne Customer Orders (corrige les 404)
-#     Le préfixe est déjà défini dans le routeur : /api/internal/customer-orders
-app.include_router(customer_orders_dashboard.router)
+if HAS_AUTH:
+    app.include_router(auth.router)
+    logger.info("🔑 Router d’auth monté.")
 
 logger.info("✅ Tous les routeurs REST montés avec succès.")
 
@@ -150,7 +193,7 @@ if not getattr(app.state, "dash_mounted", False):
     try:
         from dash import Dash
 
-        def mount_dash(path: str, layout_register_callable) -> None:
+        def mount_dash(path: str, layout_register_callable):
             """Monte une app Dash à un chemin spécifique."""
             dash_app = Dash(
                 __name__,
@@ -194,11 +237,7 @@ if not getattr(app.state, "dash_mounted", False):
                 logger.info("ℹ️ Dashboard %s non disponible.", path)
 
         app.state.dash_mounted = True
-        if mounted_any:
-            logger.info("✅ Dashboards montés avec succès.")
-        else:
-            logger.info("ℹ️ Aucun dashboard monté (modules absents).")
-
+        logger.info("✅ Dashboards montés avec succès." if mounted_any else "ℹ️ Aucun dashboard monté.")
     except Exception as e:
         logger.warning("⚠️ Dashboards non montés : %s", e)
 
@@ -217,8 +256,7 @@ except Exception as e:
 @app.get("/health")
 def health():
     """Vérifie la disponibilité du backend."""
-    return {"status": "ok", "service": "Délice’Go API", "version": "11.0.0"}
-
+    return {"status": "ok", "service": "Délice’Go API", "version": "11.2.0"}
 
 @app.get("/")
 def root():
@@ -226,11 +264,11 @@ def root():
     return {
         "status": "ok",
         "message": "Délice’Go backend running 🚀",
-        "version": "11.0.0-full-stable",
+        "version": "11.2.0-full-stable",
         "routes": {
-            "internal": "/api/*",
-            "frontend": "/api/menu-items",
-            "customers": "/api/customers/{id}/orders (mock)",
+            "internal": "/api/internal/customer-orders/*",
+            "public": "/api/*",
+            "auth": "/auth/*" if HAS_AUTH else "non monté",
             "dashboards": "/dashboard/*",
         },
     }

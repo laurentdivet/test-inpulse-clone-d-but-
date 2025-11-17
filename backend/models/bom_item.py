@@ -2,26 +2,44 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-🥣 Modèle : BOMItem (Délice’Go v10.3 Stable ✅)
+🔧 Modèle ORM : BOMItem – Délice’Go v14.x FULL STABLE
 ------------------------------------------------------------
-Représente un ingrédient spécifique utilisé dans une
-nomenclature (BOM), avec sa quantité et son coût.
+Élément d’une nomenclature (BOM) :
+ - ingrédient utilisé
+ - quantité
+ - unité
+ - taux de perte (%)
+ - calcul de coût via Decimal
+
+Compatibilité :
+ - SQLAlchemy 2.0
+ - MySQL 8 (utf8mb4)
+ - BOM v14.x
+ - Ingredient v14.x
 ============================================================
 """
 
 from __future__ import annotations
+from typing import TYPE_CHECKING
+from decimal import Decimal
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-from backend.db import Base
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
+
+# Base ORM unique
+from backend.core.database import Base
+
+if TYPE_CHECKING:
+    from backend.models.bom import BOM
+    from backend.models.ingredient import Ingredient
 
 
 class BOMItem(Base):
     """
     Table : bom_items
-    -----------------
-    Élément constitutif d’une nomenclature (BOM).
+    Élément d'une nomenclature (BOM).
     """
 
     __tablename__ = "bom_items"
@@ -39,86 +57,140 @@ class BOMItem(Base):
     )
 
     # ============================================================
-    # 🧱 Colonnes principales
+    # Colonnes principales
     # ============================================================
 
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique du composant de nomenclature",
+        comment="ID unique de la ligne de BOM",
     )
 
     bom_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("boms.id", ondelete="CASCADE", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "boms.id",
+            name="fk_bomitem_bom",
+            ondelete="CASCADE",
+            onupdate="CASCADE",
+        ),
         nullable=False,
-        index=True,
-        comment="Identifiant de la nomenclature à laquelle appartient cet ingrédient",
+        comment="ID de la nomenclature parente",
     )
 
     ingredient_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("ingredients.id", ondelete="CASCADE", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "ingredients.id",
+            name="fk_bomitem_ingredient",
+            ondelete="CASCADE",
+            onupdate="CASCADE",
+        ),
         nullable=False,
-        index=True,
-        comment="Ingrédient utilisé dans cette nomenclature",
+        comment="Ingrédient utilisé",
     )
 
-    quantity: Mapped[float] = mapped_column(
-        sa.Float,
+    quantity: Mapped[Decimal] = mapped_column(
+        sa.Numeric(12, 3),
         nullable=False,
-        server_default=text("0.0"),
-        comment="Quantité utilisée dans la nomenclature (selon l’unité de l’ingrédient)",
+        server_default=text("0.000"),
+        comment="Quantité utilisée",
     )
 
     unit: Mapped[str | None] = mapped_column(
         sa.String(50, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Unité spécifique utilisée pour cet ingrédient (si différente de la par défaut)",
+        comment="Unité spécifique (si différente de l’ingrédient)",
     )
 
-    wastage_rate: Mapped[float] = mapped_column(
-        sa.Float,
+    wastage_rate: Mapped[Decimal] = mapped_column(
+        sa.Numeric(6, 2),
         nullable=False,
-        server_default=text("0.0"),
-        comment="Taux de perte ou de gaspillage (%) appliqué à cet ingrédient",
+        server_default=text("0.00"),
+        comment="Taux de perte (%)",
+    )
+
+    created_at = mapped_column(
+        sa.DateTime(),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+    updated_at = mapped_column(
+        sa.DateTime(),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
     )
 
     # ============================================================
-    # 🔗 Relations ORM
+    # Relations ORM
     # ============================================================
 
     bom: Mapped["BOM"] = relationship(
         "BOM",
         back_populates="bom_items",
         lazy="selectin",
-        doc="Nomenclature (BOM) à laquelle appartient cet ingrédient.",
+        passive_deletes=True,
     )
 
     ingredient: Mapped["Ingredient"] = relationship(
         "Ingredient",
         back_populates="bom_items",
         lazy="selectin",
-        doc="Ingrédient utilisé dans cette BOM.",
+        passive_deletes=True,
     )
 
     # ============================================================
-    # ⚙️ Méthodes utilitaires
+    # Validations
+    # ============================================================
+
+    @validates("quantity")
+    def _validate_quantity(self, key: str, value) -> Decimal:
+        if value is None:
+            return Decimal("0.000")
+        if not isinstance(value, Decimal):
+            value = Decimal(str(value))
+        return max(value, Decimal("0.000")).quantize(Decimal("0.001"))
+
+    @validates("wastage_rate")
+    def _validate_wastage_rate(self, key: str, value) -> Decimal:
+        if value is None:
+            return Decimal("0.00")
+        if not isinstance(value, Decimal):
+            value = Decimal(str(value))
+        return max(value, Decimal("0.00")).quantize(Decimal("0.01"))
+
+    # ============================================================
+    # Calculs utilitaires
     # ============================================================
 
     def total_cost(self) -> float:
-        """Retourne le coût total de cet ingrédient (quantité × coût × (1 + perte))."""
+        """
+        Coût total = coût_unitaire × quantité × (1 + perte/100)
+        Utilisation exclusive de Decimal.
+        """
+
         try:
-            unit_cost = float(getattr(self.ingredient, "cost", 0.0) or 0.0)
-            qty = float(self.quantity or 0.0)
-            waste = float(self.wastage_rate or 0.0) / 100.0
-            return round(unit_cost * qty * (1 + waste), 2)
+            unit_cost = Decimal(str(
+                getattr(self.ingredient, "cost", 0)
+            ) or "0")
+
+            qty = self.quantity or Decimal("0.000")
+            waste = self.wastage_rate or Decimal("0.00")
+
+            factor = Decimal("1.00") + (waste / Decimal("100.00"))
+            total = (unit_cost * qty * factor).quantize(Decimal("0.01"))
+            return float(total)
+
         except Exception:
             return 0.0
 
+    # ============================================================
+    # Sérialisation
+    # ============================================================
+
     def as_dict(self) -> dict:
-        """Représentation sérialisée pour API / dashboard."""
         return {
             "id": self.id,
             "bom_id": self.bom_id,
@@ -129,15 +201,17 @@ class BOMItem(Base):
             "wastage_rate": float(self.wastage_rate or 0.0),
             "cost_unit": float(getattr(self.ingredient, "cost", 0.0) or 0.0),
             "total_cost": self.total_cost(),
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
     # ============================================================
-    # 🧾 Représentation lisible
+    # Représentation lisible
     # ============================================================
 
     def __repr__(self) -> str:
         return (
             f"<BOMItem(id={self.id}, bom_id={self.bom_id}, "
             f"ingredient_id={self.ingredient_id}, qty={self.quantity}, "
-            f"wastage={self.wastage_rate}%)>"
+            f"waste={self.wastage_rate}%)>"
         )

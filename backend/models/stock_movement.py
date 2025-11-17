@@ -1,37 +1,39 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-============================================================
-📦 Modèle : StockMovement (Délice’Go v10.3 Stable ✅)
-------------------------------------------------------------
-Historique des mouvements de stock Délice’Go :
- - Entrées / sorties
- - Réservations / libérations
- - Ajustements manuels
- - Transferts entre magasins et laboratoire
+Modèle ORM : StockMovement – Délice’Go v14.x Stable
+Journal complet des mouvements de stock :
+ - IN / OUT
+ - RESERVE / RELEASE
+ - ADJUST
+ - TRANSFER_IN / TRANSFER_OUT
 
-🔗 Liens :
- - InventoryItem → article concerné
- - Store → source / destination
- - User → opérateur ayant déclenché le mouvement
-============================================================
+Relie :
+ - InventoryItem
+ - Store (source/destination)
+ - User (opérateur)
 """
 
 from __future__ import annotations
+
+from typing import TYPE_CHECKING
+from datetime import datetime
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
-from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func, text
-from backend.db import Base
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+# Base ORM unique
+from backend.core.database import Base
+
+if TYPE_CHECKING:
+    from backend.models.inventory_item import InventoryItem
+    from backend.models.user import User
+    from backend.models.store import Store
 
 
 class StockMovement(Base):
-    """
-    Table : stock_movements
-    -----------------------
-    Journal complet des mouvements de stock pour les articles d’inventaire.
-    """
-
     __tablename__ = "stock_movements"
     __module__ = "backend.models.stock_movement"
 
@@ -49,122 +51,139 @@ class StockMovement(Base):
     )
 
     # ============================================================
-    # 🧱 Colonnes principales
+    # Identité
     # ============================================================
 
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique du mouvement de stock",
+        comment="ID unique du mouvement de stock",
     )
 
     inventory_item_id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("inventory_items.id", ondelete="CASCADE", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "inventory_items.id",
+            name="fk_stockmovement_inventory_item",
+            ondelete="CASCADE",
+            onupdate="CASCADE",
+        ),
         nullable=False,
-        index=True,
-        comment="Article concerné par le mouvement",
+        comment="Article concerné",
     )
 
     user_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("users.id", ondelete="SET NULL", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "users.id",
+            name="fk_stockmovement_user",
+            ondelete="SET NULL",
+            onupdate="CASCADE",
+        ),
         nullable=True,
-        index=True,
-        comment="Utilisateur à l’origine du mouvement (optionnel)",
+        comment="Utilisateur ayant déclenché le mouvement",
     )
+
+    # ============================================================
+    # Type de mouvement
+    # ============================================================
 
     movement_type: Mapped[str] = mapped_column(
         sa.Enum(
-            "IN",             # Entrée de stock (réception, retour fournisseur)
-            "OUT",            # Sortie de stock (vente, perte, casse)
-            "RESERVE",        # Réservation (préparation commande)
-            "RELEASE",        # Libération (annulation réservation)
-            "ADJUST",         # Ajustement manuel d’inventaire
-            "TRANSFER_OUT",   # Départ transfert inter-magasin
-            "TRANSFER_IN",    # Arrivée transfert inter-magasin
+            "IN",
+            "OUT",
+            "RESERVE",
+            "RELEASE",
+            "ADJUST",
+            "TRANSFER_OUT",
+            "TRANSFER_IN",
             name="movement_type_enum",
         ),
         nullable=False,
-        index=True,
-        comment="Type de mouvement (entrée, sortie, ajustement, transfert...)",
+        comment="Type de mouvement",
     )
 
     quantity: Mapped[float] = mapped_column(
-        sa.Float,
+        sa.Float(),
         nullable=False,
-        comment="Quantité ajoutée (positive) ou retirée (négative) du stock",
+        comment="Quantité brute du mouvement",
     )
 
     source: Mapped[str | None] = mapped_column(
         sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Origine du mouvement (ex: pipeline, commande, inventaire manuel...)",
+        comment="Origine du mouvement (pipeline, commande, inventaire, etc.)",
     )
 
     comment: Mapped[str | None] = mapped_column(
         sa.Text(collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Commentaire libre ou justification du mouvement",
+        comment="Commentaire ou justification",
     )
 
     # ============================================================
-    # 🏬 Transferts inter-magasins
+    # Transfert inter-magasins
     # ============================================================
 
     source_store_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("stores.id", ondelete="SET NULL", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "stores.id",
+            name="fk_stockmovement_source_store",
+            ondelete="SET NULL",
+            onupdate="CASCADE",
+        ),
         nullable=True,
-        comment="Magasin/laboratoire source du transfert (si applicable)",
+        comment="Magasin source (si transfert)",
     )
 
     destination_store_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("stores.id", ondelete="SET NULL", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "stores.id",
+            name="fk_stockmovement_dest_store",
+            ondelete="SET NULL",
+            onupdate="CASCADE",
+        ),
         nullable=True,
-        comment="Magasin/laboratoire de destination du transfert (si applicable)",
+        comment="Magasin destination (si transfert)",
     )
 
     # ============================================================
-    # 🕒 Horodatage
+    # Horodatage
     # ============================================================
 
-    created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Horodatage du mouvement (UTC)",
+        comment="Horodatage de création",
     )
 
-    updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
         nullable=False,
-        server_default=text("CURRENT_TIMESTAMP"),
-        onupdate=text("CURRENT_TIMESTAMP"),
-        comment="Dernière mise à jour de l’enregistrement",
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
+        comment="Dernière mise à jour",
     )
 
     # ============================================================
-    # 🔗 Relations ORM
+    # Relations ORM
     # ============================================================
 
     item: Mapped["InventoryItem"] = relationship(
         "InventoryItem",
         back_populates="movements",
         lazy="selectin",
-        passive_deletes=True,
-        doc="Article d’inventaire concerné par le mouvement.",
     )
 
+    # 🔥 VERSION SÉCURISÉE : aucune relation inverse vers User côté User
+    # (permet d'éviter l'erreur configure_mappers)
     user: Mapped["User | None"] = relationship(
         "User",
-        back_populates="stock_movements",
         lazy="selectin",
         foreign_keys="[StockMovement.user_id]",
-        passive_deletes=True,
-        doc="Utilisateur ayant effectué le mouvement (si applicable).",
     )
 
     source_store: Mapped["Store | None"] = relationship(
@@ -172,8 +191,6 @@ class StockMovement(Base):
         foreign_keys="[StockMovement.source_store_id]",
         back_populates="stock_movements_source",
         lazy="selectin",
-        passive_deletes=True,
-        doc="Magasin/labo source du transfert.",
     )
 
     destination_store: Mapped["Store | None"] = relationship(
@@ -181,64 +198,58 @@ class StockMovement(Base):
         foreign_keys="[StockMovement.destination_store_id]",
         back_populates="stock_movements_dest",
         lazy="selectin",
-        passive_deletes=True,
-        doc="Magasin/labo de destination du transfert.",
     )
 
     # ============================================================
-    # ⚙️ Méthodes utilitaires
+    # Utilitaires
     # ============================================================
 
     def is_transfer(self) -> bool:
-        """Retourne True si le mouvement correspond à un transfert inter-magasin."""
         return self.movement_type in {"TRANSFER_IN", "TRANSFER_OUT"}
 
     def is_adjustment(self) -> bool:
-        """Retourne True si le mouvement est un ajustement manuel."""
         return self.movement_type == "ADJUST"
 
     def signed_quantity(self) -> float:
-        """
-        Retourne la quantité avec le bon signe selon le type de mouvement :
-        - IN / TRANSFER_IN / RELEASE → positif
-        - OUT / TRANSFER_OUT / RESERVE → négatif
-        - ADJUST → quantité telle quelle
-        """
         if self.movement_type in {"IN", "TRANSFER_IN", "RELEASE"}:
             return abs(self.quantity)
-        elif self.movement_type in {"OUT", "TRANSFER_OUT", "RESERVE"}:
+        if self.movement_type in {"OUT", "TRANSFER_OUT", "RESERVE"}:
             return -abs(self.quantity)
-        return self.quantity
+        return float(self.quantity)
+
+    # ============================================================
+    # Sérialisation
+    # ============================================================
 
     def as_dict(self) -> dict:
-        """Retourne une représentation JSON-ready du mouvement (API / dashboard)."""
         return {
             "id": self.id,
             "inventory_item_id": self.inventory_item_id,
             "item_name": getattr(self.item, "name", None),
             "movement_type": self.movement_type,
-            "quantity": float(self.quantity or 0.0),
+            "quantity": float(self.quantity),
             "signed_quantity": float(self.signed_quantity()),
             "source": self.source,
             "comment": self.comment,
             "source_store_id": self.source_store_id,
-            "source_store_name": getattr(self.source_store, "name", None),
+            "source_store_name": getattr(self.source_store, "name", None)
+            if self.source_store else None,
             "destination_store_id": self.destination_store_id,
-            "destination_store_name": getattr(self.destination_store, "name", None),
+            "destination_store_name": getattr(self.destination_store, "name", None)
+            if self.destination_store else None,
             "user_id": self.user_id,
-            "user_name": getattr(self.user, "name", None),
+            "user_email": getattr(self.user, "email", None) if self.user else None,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
     # ============================================================
-    # 🧾 Représentation lisible
+    # Représentation lisible
     # ============================================================
 
     def __repr__(self) -> str:
         return (
-            f"<StockMovement(id={self.id}, item_id={self.inventory_item_id}, "
+            f"<StockMovement(id={self.id}, item={self.inventory_item_id}, "
             f"type='{self.movement_type}', qty={self.quantity}, "
-            f"src_store={self.source_store_id}, dest_store={self.destination_store_id}, "
-            f"user_id={self.user_id}, date={self.created_at})>"
+            f"src={self.source_store_id}, dest={self.destination_store_id})>"
         )

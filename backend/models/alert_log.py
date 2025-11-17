@@ -1,39 +1,41 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+
 """
-============================================================
-🚨 Modèle : AlertLog (Délice’Go / Inpulse-AI Clone v10.3 Stable ✅)
-------------------------------------------------------------
-Journalise les alertes critiques, erreurs et anomalies
-rencontrées pendant l’exécution des pipelines ou dans la gestion
-des stocks, achats et production.
+Modèle : AlertLog (Délice’Go / Inpulse-AI Clone v14.x STABLE)
+-------------------------------------------------------------
+Journalisation des alertes critiques :
+ - pipeline (prévisions / exécutions)
+ - commandes fournisseurs
+ - inventaire
 
-Relations :
- - PipelineRun → alerte générée par une exécution
- - SupplierOrder → alerte liée à une commande fournisseur
- - InventoryItem → alerte liée à un article de stock
-
-Utilisé par :
- - log_pipeline.py
- - monitor_pipeline.py
- - dashboard_alerts
-============================================================
+Compatible SQLAlchemy 2.x / MySQL 8.
 """
 
 from __future__ import annotations
+
+from typing import TYPE_CHECKING
+from datetime import datetime
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from backend.db import Base
+
+from backend.core.database import Base
+
+if TYPE_CHECKING:
+    from backend.models.pipeline_run import PipelineRun
+    from backend.models.supplier_order import SupplierOrder
+    from backend.models.inventory_item import InventoryItem
 
 
 class AlertLog(Base):
     """
     Table : alert_logs
     ------------------
-    Stocke les alertes générées pendant l’exécution du pipeline,
-    la gestion du stock ou des commandes fournisseurs.
+    Stocke toutes les alertes générées par le pipeline, les
+    commandes fournisseurs ou les articles d’inventaire.
     """
 
     __tablename__ = "alert_logs"
@@ -52,9 +54,9 @@ class AlertLog(Base):
         },
     )
 
-    # ============================================================
-    # 🧱 Colonnes principales
-    # ============================================================
+    # ------------------------------------------------------------------
+    # Colonnes principales
+    # ------------------------------------------------------------------
 
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
@@ -65,112 +67,123 @@ class AlertLog(Base):
 
     pipeline_run_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("pipeline_runs.id", ondelete="SET NULL", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "pipeline_runs.id",
+            name="fk_alertlog_pipeline_run",
+            ondelete="SET NULL",
+            onupdate="CASCADE",
+        ),
         nullable=True,
-        index=True,
-        comment="Exécution du pipeline à l’origine de l’alerte",
+        comment="Exécution du pipeline liée",
     )
 
     supplier_order_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("supplier_orders.id", ondelete="SET NULL", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "supplier_orders.id",
+            name="fk_alertlog_supplier_order",
+            ondelete="SET NULL",
+            onupdate="CASCADE",
+        ),
         nullable=True,
-        index=True,
-        comment="Commande fournisseur liée à cette alerte (optionnel)",
+        comment="Commande fournisseur liée",
     )
 
     inventory_item_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("inventory_items.id", ondelete="SET NULL", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "inventory_items.id",
+            name="fk_alertlog_inventory_item",
+            ondelete="SET NULL",
+            onupdate="CASCADE",
+        ),
         nullable=True,
-        index=True,
-        comment="Article d’inventaire concerné (optionnel)",
+        comment="Article d’inventaire concerné",
     )
 
     level: Mapped[str] = mapped_column(
         sa.Enum("INFO", "WARNING", "ERROR", "CRITICAL", name="alert_level_enum"),
         nullable=False,
         server_default=text("'INFO'"),
-        comment="Niveau de gravité de l’alerte",
+        comment="Niveau de gravité",
     )
 
     message: Mapped[str] = mapped_column(
         sa.Text(collation="utf8mb4_unicode_ci"),
         nullable=False,
-        comment="Message détaillé de l’alerte ou de l’erreur détectée",
+        comment="Message détaillé de l’alerte",
     )
 
     source: Mapped[str | None] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment=(
-            "Nom du module ou script à l’origine de l’alerte "
-            "(ex : run_pipeline, forecast_sales, stock_monitor)"
-        ),
+        comment="Origine de l’alerte (module/script)",
     )
 
     resolved: Mapped[bool] = mapped_column(
         mysql.TINYINT(1),
         nullable=False,
         server_default=text("0"),
-        comment="Indique si l’alerte a été résolue (0 = active, 1 = résolue)",
+        comment="0 = non résolu, 1 = résolu",
     )
 
-    created_at: Mapped[sa.DateTime] = mapped_column(
+    created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=False),
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Horodatage de création de l’alerte",
+        comment="Horodatage de création",
     )
 
-    resolved_at: Mapped[sa.DateTime | None] = mapped_column(
+    resolved_at: Mapped[datetime | None] = mapped_column(
         sa.DateTime(timezone=False),
         nullable=True,
-        comment="Horodatage de résolution (si applicable)",
+        comment="Horodatage de résolution",
     )
 
-    # ============================================================
-    # 🔗 Relations ORM
-    # ============================================================
+    # ------------------------------------------------------------------
+    # Relations ORM
+    # ------------------------------------------------------------------
 
-    pipeline_run: Mapped["PipelineRun | None"] = relationship(
+    pipeline_run: Mapped[PipelineRun | None] = relationship(
         "PipelineRun",
         back_populates="alerts",
         lazy="selectin",
-        doc="Exécution du pipeline à l’origine de l’alerte (si applicable).",
     )
 
-    supplier_order: Mapped["SupplierOrder | None"] = relationship(
+    supplier_order: Mapped[SupplierOrder | None] = relationship(
         "SupplierOrder",
         back_populates="alerts",
         lazy="selectin",
-        doc="Commande fournisseur associée à cette alerte (facultatif).",
     )
 
-    inventory_item: Mapped["InventoryItem | None"] = relationship(
+    inventory_item: Mapped[InventoryItem | None] = relationship(
         "InventoryItem",
-        back_populates="alert_logs",  # ✅ cohérent avec InventoryItem.alert_logs
+        back_populates="alert_logs",
         lazy="selectin",
-        doc="Article d’inventaire concerné par cette alerte (facultatif).",
     )
 
-    # ============================================================
-    # ⚙️ Méthodes utilitaires
-    # ============================================================
+    # ------------------------------------------------------------------
+    # Méthodes utilitaires
+    # ------------------------------------------------------------------
 
     def resolve(self) -> None:
-        """Marque l’alerte comme résolue (utilisé dans monitor_pipeline)."""
+        """Marque l’alerte comme résolue côté ORM."""
         self.resolved = True
-        self.resolved_at = func.current_timestamp()
+        self.resolved_at = datetime.utcnow()
+
+    # ------------------------------------------------------------------
+    # Sérialisation
+    # ------------------------------------------------------------------
 
     def as_dict(self) -> dict:
-        """Retourne une représentation JSON complète pour API / dashboards."""
         return {
             "id": self.id,
             "pipeline_run_id": self.pipeline_run_id,
             "supplier_order_id": self.supplier_order_id,
             "inventory_item_id": self.inventory_item_id,
-            "inventory_item_name": getattr(self.inventory_item, "name", None),
+            "inventory_item_name": getattr(self.inventory_item, "name", None)
+            if self.inventory_item
+            else None,
             "level": self.level,
             "message": self.message,
             "source": self.source,
@@ -179,17 +192,18 @@ class AlertLog(Base):
             "resolved_at": self.resolved_at.isoformat() if self.resolved_at else None,
         }
 
-    # ============================================================
-    # 🧾 Représentation lisible
-    # ============================================================
+    # ------------------------------------------------------------------
+    # Représentation lisible
+    # ------------------------------------------------------------------
 
     def __repr__(self) -> str:
-        """Affichage lisible pour logs et console."""
-        msg_preview = (
-            f"{self.message[:60]}..." if self.message and len(self.message) > 60 else self.message
+        preview = (
+            f"{self.message[:60]}..."
+            if self.message and len(self.message) > 60
+            else self.message
         )
         return (
             f"<AlertLog(id={self.id}, level='{self.level}', resolved={self.resolved}, "
             f"pipeline_run_id={self.pipeline_run_id}, supplier_order_id={self.supplier_order_id}, "
-            f"inventory_item_id={self.inventory_item_id}, msg='{msg_preview}')>"
+            f"inventory_item_id={self.inventory_item_id}, msg='{preview}')>"
         )

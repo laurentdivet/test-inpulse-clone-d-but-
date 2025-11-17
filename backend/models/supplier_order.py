@@ -1,35 +1,43 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-============================================================
-📦 Modèle : SupplierOrder (Délice’Go v10.3 Stable ✅)
-------------------------------------------------------------
-Représente une commande passée à un fournisseur.
+Modèle : SupplierOrder (Délice’Go v14.x Stable)
+-----------------------------------------------
+Représente une commande fournisseur passée par un magasin ou
+le laboratoire Délice’Go.
 
-Chaque commande peut être liée à :
- - un fournisseur (Supplier)
- - un magasin émetteur (Store)
- - plusieurs lignes d’achat (Purchase)
- - des alertes (AlertLog) générées durant le pipeline
-
-✅ Cohérence ORM ↔ MySQL
-✅ Alignée avec Supplier, Store, Purchase et AlertLog
-============================================================
+Liens :
+ - Supplier
+ - Store
+ - Purchase (lignes d’achat)
+ - AlertLog (pipeline approvisionnement)
 """
 
 from __future__ import annotations
+from typing import TYPE_CHECKING
+from datetime import datetime
+from decimal import Decimal
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from backend.db import Base
+
+# Base ORM unique du projet
+from backend.core.database import Base
+
+if TYPE_CHECKING:
+    from backend.models.supplier import Supplier
+    from backend.models.store import Store
+    from backend.models.purchase import Purchase
+    from backend.models.alert_log import AlertLog
 
 
 class SupplierOrder(Base):
     """
     Table : supplier_orders
-    -----------------------
-    Commandes passées à un fournisseur (par un magasin éventuel).
+    Commandes envoyées aux fournisseurs (matières premières,
+    emballages, boissons, etc.).
     """
 
     __tablename__ = "supplier_orders"
@@ -48,7 +56,7 @@ class SupplierOrder(Base):
     )
 
     # ============================================================
-    # 🧱 Colonnes principales
+    # Identité
     # ============================================================
 
     id: Mapped[int] = mapped_column(
@@ -58,147 +66,160 @@ class SupplierOrder(Base):
         comment="Identifiant unique de la commande fournisseur",
     )
 
+    # ============================================================
+    # Références
+    # ============================================================
+
     supplier_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("suppliers.id", ondelete="SET NULL", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "suppliers.id",
+            name="fk_supplierorder_supplier",
+            ondelete="SET NULL",
+            onupdate="CASCADE",
+        ),
         nullable=True,
-        index=True,
-        comment="Fournisseur concerné par la commande",
+        comment="ID du fournisseur associé",
     )
 
     store_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
-        sa.ForeignKey("stores.id", ondelete="SET NULL", onupdate="CASCADE"),
+        sa.ForeignKey(
+            "stores.id",
+            name="fk_supplierorder_store",
+            ondelete="SET NULL",
+            onupdate="CASCADE",
+        ),
         nullable=True,
-        index=True,
-        comment="Magasin émetteur de la commande (optionnel)",
+        comment="ID du magasin émetteur de la commande",
     )
+
+    # ============================================================
+    # Statut & montants
+    # ============================================================
 
     status: Mapped[str] = mapped_column(
         sa.Enum(
-            "pending",
-            "sent",
-            "received",
-            "cancelled",
-            "error",
+            "pending",     # créée mais pas envoyée
+            "sent",        # envoyée
+            "received",    # reçue
+            "cancelled",   # annulée
+            "error",       # erreur pipeline
             name="supplier_order_status_enum",
         ),
         nullable=False,
         server_default=text("'pending'"),
-        index=True,
         comment="Statut de la commande fournisseur",
     )
 
-    total_amount: Mapped[float] = mapped_column(
-        sa.Float,
+    total_amount: Mapped[Decimal] = mapped_column(
+        sa.Numeric(12, 2),
         nullable=False,
-        server_default=text("0.0"),
-        comment="Montant total estimé de la commande fournisseur (€)",
+        server_default=text("0.00"),
+        comment="Montant total estimé de la commande (HT)",
     )
 
-    order_date: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
-        nullable=False,
-        index=True,
-        server_default=func.current_timestamp(),
-        comment="Date d’émission de la commande fournisseur",
-    )
-
-    created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
+    order_date: Mapped[datetime] = mapped_column(
+        sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Date de création de l’enregistrement",
-    )
-
-    updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
-        nullable=False,
-        server_default=text("CURRENT_TIMESTAMP"),
-        onupdate=text("CURRENT_TIMESTAMP"),
-        comment="Dernière mise à jour de la commande fournisseur",
+        comment="Date d'émission de la commande",
     )
 
     # ============================================================
-    # 🔗 Relations ORM
+    # Métadonnées
+    # ============================================================
+
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
+        nullable=False,
+        server_default=func.current_timestamp(),
+        comment="Date de création",
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
+        comment="Dernière mise à jour",
+    )
+
+    # ============================================================
+    # Relations ORM
     # ============================================================
 
     supplier: Mapped["Supplier | None"] = relationship(
         "Supplier",
         back_populates="supplier_orders",
         lazy="selectin",
-        passive_deletes=True,
-        doc="Fournisseur lié à cette commande fournisseur.",
+        doc="Fournisseur concerné par la commande.",
     )
 
     store: Mapped["Store | None"] = relationship(
         "Store",
         back_populates="supplier_orders",
         lazy="selectin",
-        passive_deletes=True,
-        doc="Magasin ayant émis la commande (si applicable).",
+        doc="Magasin émetteur.",
     )
 
     purchases: Mapped[list["Purchase"]] = relationship(
         "Purchase",
         back_populates="supplier_order",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
-        doc="Lignes d'achat associées à cette commande fournisseur.",
+        cascade="save-update, merge",
+        doc="Lignes d'achat associées à cette commande.",
     )
 
     alerts: Mapped[list["AlertLog"]] = relationship(
         "AlertLog",
         back_populates="supplier_order",
-        cascade="save-update, merge",
-        passive_deletes=True,
         lazy="selectin",
-        doc="Alertes générées par le pipeline pour cette commande fournisseur.",
+        cascade="save-update, merge",
+        doc="Alertes liées à cette commande (pipeline).",
     )
 
     # ============================================================
-    # ⚙️ Méthodes utilitaires
+    # Méthodes utilitaires
     # ============================================================
 
     def compute_total(self) -> float:
-        """Recalcule le total de la commande en agrégeant les coûts des lignes d'achat."""
+        """Calcule le montant total en additionnant les lignes d'achat."""
+        from decimal import Decimal as _D
+
         try:
-            self.total_amount = round(
-                sum(float(p.total_cost or 0.0) for p in (self.purchases or [])), 2
-            )
+            total = _D("0.00")
+            for p in (self.purchases or []):
+                total += _D(str(p.total_cost or 0))
+            self.total_amount = total.quantize(_D("0.01"))
         except Exception:
-            self.total_amount = 0.0
-        return self.total_amount
+            self.total_amount = Decimal("0.00")
+        return float(self.total_amount or 0.0)
 
     def mark_sent(self) -> None:
-        """Marque la commande comme envoyée."""
         self.status = "sent"
 
     def mark_received(self) -> None:
-        """Marque la commande comme reçue."""
         self.status = "received"
 
-    def mark_error(self, message: str | None = None) -> None:
-        """Marque la commande comme en erreur (optionnellement avec message)."""
+    def mark_error(self) -> None:
         self.status = "error"
-        if message:
-            self.status += f" ({message})"
 
-    def cancel(self, reason: str | None = None) -> None:
-        """Annule la commande avec raison facultative."""
+    def cancel(self) -> None:
         self.status = "cancelled"
-        if reason:
-            self.status += f" ({reason})"
+
+    # ============================================================
+    # Sérialisation
+    # ============================================================
 
     def as_dict(self) -> dict:
-        """Retourne une version simplifiée du modèle (API/dashboard)."""
         return {
             "id": self.id,
             "supplier_id": self.supplier_id,
-            "supplier_name": getattr(self.supplier, "name", None),
+            "supplier_name": getattr(self.supplier, "name", None)
+            if self.supplier else None,
             "store_id": self.store_id,
-            "store_name": getattr(self.store, "name", None),
+            "store_name": getattr(self.store, "name", None)
+            if self.store else None,
             "status": self.status,
             "total_amount": float(self.total_amount or 0.0),
             "order_date": self.order_date.isoformat() if self.order_date else None,
@@ -207,7 +228,7 @@ class SupplierOrder(Base):
         }
 
     # ============================================================
-    # 🧾 Représentation lisible
+    # Représentation lisible
     # ============================================================
 
     def __repr__(self) -> str:

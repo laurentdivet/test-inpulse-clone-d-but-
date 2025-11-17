@@ -1,36 +1,37 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-============================================================
-🍽️ Modèle : MenuItem (Délice’Go v10.4 Stable ✅)
-------------------------------------------------------------
-Représente un produit vendable (plat, dessert, boisson...),
-lié à sa recette, son fournisseur, ses ventes et prévisions.
-
-Inclut :
- - coût de revient calculé (compute_recipe_cost)
- - marge brute et taux de marge
- - intégration complète avec recettes, ventes, commandes, forecasts
- - lots de production (ProductionBatch)
- - nomenclatures (BOM)
-============================================================
+Modèle : MenuItem (Délice’Go v14.x FINAL — ORM Stable)
+Produit vendable, intégré au pipeline prévisions + production + e-commerce.
 """
 
 from __future__ import annotations
+from typing import TYPE_CHECKING
+from decimal import Decimal
+from datetime import datetime
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql import func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from backend.db import Base
+
+# Base ORM du projet
+from backend.core.database import Base
+
+if TYPE_CHECKING:
+    from backend.models.recipe import Recipe
+    from backend.models.supplier import Supplier
+    from backend.models.order_item import OrderItem
+    from backend.models.customer_order_item import CustomerOrderItem
+    from backend.models.sale import Sale
+    from backend.models.sales_forecast import SalesForecast
+    from backend.models.forecast_detail import ForecastDetail
+    from backend.models.production_batch import ProductionBatch
+    from backend.models.bom import BOM
 
 
 class MenuItem(Base):
-    """
-    Table : menu_items
-    ------------------
-    Produit vendable (ex: Pizza Margherita, Tiramisu, Boisson...).
-    Relié à sa recette, son fournisseur et aux flux de vente.
-    """
+    """Produit vendable (plats, desserts, boissons, menus...)."""
 
     __tablename__ = "menu_items"
     __module__ = "backend.models.menu_item"
@@ -48,66 +49,66 @@ class MenuItem(Base):
         },
     )
 
-    # =====================================================
-    # 🧱 Colonnes principales
-    # =====================================================
+    # =============================================================
+    # Colonnes principales
+    # =============================================================
+
     id: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True),
         primary_key=True,
         autoincrement=True,
-        comment="Identifiant unique du produit vendable",
     )
 
     name: Mapped[str] = mapped_column(
         sa.String(255, collation="utf8mb4_unicode_ci"),
         nullable=False,
         unique=True,
-        comment="Nom commercial du produit (ex: Pizza Margherita)",
+        comment="Nom commercial du produit",
     )
 
     ean: Mapped[str | None] = mapped_column(
         sa.String(13, collation="utf8mb4_unicode_ci"),
         nullable=True,
         unique=True,
-        comment="Code-barres EAN13 du produit conditionné (optionnel)",
+        comment="Code-barres EAN13",
     )
 
     category: Mapped[str | None] = mapped_column(
         sa.String(100, collation="utf8mb4_unicode_ci"),
         nullable=True,
-        comment="Catégorie culinaire (Italien, Dessert, Asiatique...)",
+        comment="Catégorie : Italien, Asiatique, Salade, Dessert...",
     )
 
-    selling_price: Mapped[float] = mapped_column(
-        sa.Float,
+    selling_price: Mapped[Decimal] = mapped_column(
+        sa.Numeric(10, 2),
         nullable=False,
-        server_default=text("0.0"),
-        comment="Prix de vente TTC (€)",
+        server_default=text("0.00"),
+        comment="Prix TTC de vente",
     )
 
-    cost_price: Mapped[float] = mapped_column(
-        sa.Float,
+    cost_price: Mapped[Decimal] = mapped_column(
+        sa.Numeric(10, 2),
         nullable=False,
-        server_default=text("0.0"),
-        comment="Coût de revient (€) – calculé ou saisi manuellement",
+        server_default=text("0.00"),
+        comment="Coût de revient fallback (si pas de recette)",
     )
 
     is_active: Mapped[bool] = mapped_column(
         mysql.TINYINT(1),
         nullable=False,
         server_default=text("1"),
-        comment="Produit actif (1) ou désactivé (0)",
+        comment="Produit actif ou non",
     )
 
-    # =====================================================
-    # 🔑 Clés étrangères
-    # =====================================================
+    # =============================================================
+    # Clés étrangères
+    # =============================================================
+
     recipe_id: Mapped[int | None] = mapped_column(
         mysql.BIGINT(unsigned=True),
         sa.ForeignKey("recipes.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
-        comment="Recette associée (relation 1:1 pratique)",
     )
 
     supplier_id: Mapped[int | None] = mapped_column(
@@ -115,151 +116,137 @@ class MenuItem(Base):
         sa.ForeignKey("suppliers.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
         index=True,
-        comment="Fournisseur principal du produit (optionnel)",
     )
 
-    # =====================================================
-    # 🕓 Métadonnées (sans timezone pour MySQL)
-    # =====================================================
-    created_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
+    # =============================================================
+    # Métadonnées
+    # =============================================================
+
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
         nullable=False,
         server_default=func.current_timestamp(),
-        comment="Date de création du produit",
     )
 
-    updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=False),
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
-        comment="Dernière mise à jour du produit",
     )
 
-    # =====================================================
-    # 🔗 Relations ORM
-    # =====================================================
+    # =============================================================
+    # Relations ORM
+    # =============================================================
+
     recipe: Mapped["Recipe | None"] = relationship(
         "Recipe",
         back_populates="menu_item",
-        foreign_keys="[MenuItem.recipe_id]",
-        uselist=False,
         lazy="selectin",
-        doc="Recette associée à ce produit vendable.",
+        uselist=False,
     )
 
     supplier: Mapped["Supplier | None"] = relationship(
         "Supplier",
         back_populates="menu_items",
         lazy="selectin",
-        doc="Fournisseur principal du produit.",
     )
 
     order_items: Mapped[list["OrderItem"]] = relationship(
         "OrderItem",
         back_populates="menu_item",
-        cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Lignes de commandes internes contenant ce produit.",
+        cascade="all, delete-orphan",
     )
 
     customer_order_items: Mapped[list["CustomerOrderItem"]] = relationship(
         "CustomerOrderItem",
         back_populates="menu_item",
-        cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Lignes de commande e-commerce (front public).",
+        cascade="all, delete-orphan",
     )
 
     sales: Mapped[list["Sale"]] = relationship(
         "Sale",
         back_populates="menu_item",
-        cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Historique des ventes associées à ce produit.",
+        cascade="save-update, merge",
     )
 
     forecasts: Mapped[list["SalesForecast"]] = relationship(
         "SalesForecast",
         back_populates="menu_item",
-        cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Prévisions de ventes agrégées liées à ce produit.",
+        cascade="all, delete-orphan",
     )
 
     forecast_details: Mapped[list["ForecastDetail"]] = relationship(
         "ForecastDetail",
         back_populates="menu_item",
+        lazy="selectin",
         cascade="save-update, merge",
         passive_deletes=True,
-        lazy="selectin",
-        doc="Prévisions détaillées par jour, heure ou magasin.",
     )
 
     production_batches: Mapped[list["ProductionBatch"]] = relationship(
         "ProductionBatch",
         back_populates="menu_item",
-        cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Lots de production liés à ce produit vendable (fabrication interne).",
+        cascade="all, delete-orphan",
     )
 
     boms: Mapped[list["BOM"]] = relationship(
         "BOM",
         back_populates="menu_item",
-        cascade="all, delete-orphan",
         lazy="selectin",
-        doc="Nomenclatures (Bill of Materials) pour fabriquer ce produit.",
+        cascade="all, delete-orphan",
     )
 
-    # =====================================================
-    # ⚙️ Méthodes utilitaires
-    # =====================================================
+    # =============================================================
+    # Méthodes utilitaires
+    # =============================================================
+
     def compute_recipe_cost(self) -> float:
-        """
-        Calcule le coût total de production à partir de la recette :
-        somme(quantité × coût) de chaque ingrédient.
-        Si pas de recette, renvoie le cost_price existant.
-        """
+        """Coût total basé sur la recette si présente."""
         try:
             if not self.recipe or not getattr(self.recipe, "recipe_ingredients", None):
-                return round(float(self.cost_price or 0.0), 2)
-            total = sum(ri.total_cost() for ri in self.recipe.recipe_ingredients)
-            return round(total, 2)
-        except Exception as e:
-            print(f"[WARN] Erreur calcul coût recette ({self.name}): {e}")
-            return round(float(self.cost_price or 0.0), 2)
+                return float(self.cost_price or 0.0)
+
+            total = sum(
+                ri.total_cost()
+                for ri in self.recipe.recipe_ingredients
+                if hasattr(ri, "total_cost")
+            )
+            return round(float(total or 0.0), 2)
+
+        except Exception:
+            return float(self.cost_price or 0.0)
 
     def gross_margin(self) -> float:
-        """Marge brute (€) = prix de vente - coût de revient."""
-        try:
-            return round((self.selling_price or 0.0) - self.compute_recipe_cost(), 2)
-        except Exception:
-            return 0.0
+        cost = self.compute_recipe_cost()
+        return round(float(self.selling_price or 0.0) - cost, 2)
 
     def gross_margin_rate(self) -> float:
-        """Taux de marge brute (%) = (marge / prix de vente) × 100."""
-        if not self.selling_price:
+        price = float(self.selling_price or 0.0)
+        if price <= 0:
             return 0.0
-        try:
-            return round((self.gross_margin() / self.selling_price) * 100, 2)
-        except ZeroDivisionError:
-            return 0.0
+        return round((self.gross_margin() / price) * 100, 2)
 
-    # =====================================================
-    # 🧮 Sérialisation
-    # =====================================================
+    # =============================================================
+    # Sérialisation
+    # =============================================================
+
     def as_dict(self) -> dict:
-        """Représentation complète du produit (API / dashboard)."""
-        cost_value = self.compute_recipe_cost()
-        margin_value = (self.selling_price or 0.0) - cost_value
+        cost = self.compute_recipe_cost()
+        margin = round(float(self.selling_price or 0.0) - cost, 2)
+
         return {
             "id": self.id,
             "name": self.name,
             "ean": self.ean,
             "category": self.category,
             "selling_price": float(self.selling_price or 0.0),
-            "cost_price": float(cost_value),
-            "gross_margin": round(margin_value, 2),
+            "cost_price": float(cost),
+            "gross_margin": margin,
             "gross_margin_rate": self.gross_margin_rate(),
             "supplier_id": self.supplier_id,
             "supplier_name": getattr(self.supplier, "name", None),
@@ -270,13 +257,13 @@ class MenuItem(Base):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
-    # =====================================================
-    # 🧾 Représentation lisible
-    # =====================================================
+    # =============================================================
+    # Représentation
+    # =============================================================
+
     def __repr__(self) -> str:
         return (
-            f"<MenuItem(id={self.id}, name='{self.name}', ean='{self.ean}', "
-            f"category='{self.category}', price={self.selling_price}, "
-            f"cost={self.cost_price}, margin={self.gross_margin()} €, "
-            f"rate={self.gross_margin_rate()}%, active={self.is_active})>"
+            f"<MenuItem(id={self.id}, name='{self.name}', price={self.selling_price}, "
+            f"margin={self.gross_margin()} €, rate={self.gross_margin_rate()}%, "
+            f"active={self.is_active})>"
         )
