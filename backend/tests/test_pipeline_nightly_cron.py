@@ -17,7 +17,7 @@ import os
 import subprocess
 import time
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, noload
 
 from backend.db import get_engine
 from backend.models.pipeline_run import PipelineRun
@@ -48,13 +48,19 @@ def test_pipeline_nightly_cron(monkeypatch):
 
     print("\n🚀 Lancement du pipeline nightly en conditions réelles...")
 
-    # Préparer l’environnement
+    # Préparer l'environnement
     os.environ["PREDICT_INSERT_DB"] = "true"
     os.environ["DB_NAME"] = os.getenv("DB_NAME_TEST", "inpulse_test")
 
-    # Exécuter le pipeline
+    # Chemin absolu vers le script run_pipeline.py
+    script_path = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "scripts", "run_pipeline.py")
+    )
+
+    # Exécuter le pipeline - Utiliser sys.executable pour garantir le même interpréteur Python
+    import sys
     result = subprocess.run(
-        ["python3", "backend/scripts/run_pipeline.py", "--type", "nightly"],
+        [sys.executable, script_path, "--type", "nightly"],
         capture_output=True,
         text=True,
         env=os.environ,
@@ -76,9 +82,14 @@ def test_pipeline_nightly_cron(monkeypatch):
     session = get_session()
 
     # --- PipelineRun ---
-    run = session.scalar(select(PipelineRun).order_by(PipelineRun.created_at.desc()))
+    # ⚠️ On évite le chargement automatique de alerts (table alert_logs absente dans inpulse_test)
+    run = session.scalar(
+        select(PipelineRun)
+        .options(noload(PipelineRun.alerts))
+        .order_by(PipelineRun.created_at.desc())
+    )
     assert run is not None, "❌ Aucun PipelineRun trouvé après exécution."
-    assert run.status in ("success", "completed"), f"❌ Status inattendu : {run.status}"
+    assert run.status and run.status.lower() in ("success", "completed"), f"❌ Status inattendu : {run.status}"
     print(f"✅ PipelineRun OK → id={run.id}, type={run.run_type}, status={run.status}")
 
     # --- SalesForecast ---

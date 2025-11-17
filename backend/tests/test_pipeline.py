@@ -3,7 +3,7 @@ import subprocess
 import pytest
 import pandas as pd
 from sqlalchemy import text
-from db import SessionLocal
+from backend.db import SessionLocal
 
 
 def test_pipeline_end_to_end(tmp_path):

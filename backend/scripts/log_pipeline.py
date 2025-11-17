@@ -71,7 +71,7 @@ def start_run(db: Session, run_type: str, triggered_by: str) -> PipelineRun:
             triggered_by=triggered_by,
             status="RUNNING",
             start_time=datetime.now(timezone.utc),
-            log_messages="",
+            message="",
         )
         db.add(run)
         db.commit()
@@ -93,8 +93,8 @@ def log_run(db: Session, run_id: int, message: str) -> None:
             return
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         line = f"[{ts}] {message}"
-        existing = (getattr(run, 'log_messages', None) or "").strip()
-        setattr(run, 'log_messages', (existing + "\n" + line).strip())
+        existing = (getattr(run, 'message', None) or "").strip()
+        setattr(run, 'message', (existing + "\n" + line).strip())
         db.commit()
     except SQLAlchemyError as e:
         db.rollback()
@@ -120,8 +120,8 @@ def end_run(
             run.duration_seconds = duration
         if message:
             ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-            existing = (getattr(run, 'log_messages', None) or "")
-            setattr(run, 'log_messages', existing + f"\n[{ts}] {message}")
+            existing = (getattr(run, 'message', None) or "")
+            setattr(run, 'message', existing + f"\n[{ts}] {message}")
         db.commit()
         print(f"🏁 PipelineRun {run_id} terminé — statut={run.status}")
     except SQLAlchemyError as e:
@@ -179,7 +179,7 @@ def log_pipeline(run_type: str, status: str, started_at: str, finished_at: str, 
             end_time=end_dt,
             duration_seconds=duration,
             log_path=os.path.abspath(log_file),
-            log_messages=f"[{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')}] Log pipeline CLI inséré.",
+            message=f"[{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')}] Log pipeline CLI inséré.",
         )
         db.add(record)
         db.commit()

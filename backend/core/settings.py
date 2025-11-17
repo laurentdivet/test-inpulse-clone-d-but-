@@ -112,7 +112,8 @@ class Settings(BaseSettings):
     # 🔧 CONFIG Pydantic
     # ==========================================================
     class Config:
-        env_file = ".env"
+        # Chercher .env à la racine du projet (un niveau au-dessus de backend/)
+        env_file = os.path.join(os.path.dirname(__file__), "../..", ".env")
         extra = "allow"   # IMPORTANT : accepte les variables inconnues si besoin
         env_file_encoding = "utf-8"
 

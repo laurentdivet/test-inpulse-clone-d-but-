@@ -77,7 +77,9 @@ except Exception as e:
 # ============================================================
 # 📂 Fichier SQL des vues
 # ============================================================
-SQL_FILE = os.path.join(BACKEND_DIR, "models", "sql", "dashboard_views.sql")
+# Aligner avec les attentes des tests (colonnes forecast_date, total_predicted_*).
+# Utiliser le même script SQL que refresh_dashboard_views.py
+SQL_FILE = os.path.join(BACKEND_DIR, "models", "sql", "migrate_dashboard_views_v10_4.sql")
 if not os.path.exists(SQL_FILE):
     print(f"❌ Fichier SQL introuvable : {SQL_FILE}")
     sys.exit(1)

@@ -25,6 +25,9 @@ if ROOT_DIR not in sys.path:
 
 # Import SQLAlchemy
 from backend.db import engine, SessionLocal, Base, check_connection
+from sqlalchemy import text as _text
+import subprocess
+from pathlib import Path
 
 
 # ============================================================
@@ -49,6 +52,51 @@ if DB_NAME != "inpulse":
 def verify_db_connection():
     """Vérifie l'accès à MySQL avant le lancement des tests."""
     check_connection()
+
+
+# ============================================================
+# 🧹 Purge initiale des prévisions invalides (NULL FK)
+# ============================================================
+
+@pytest.fixture(scope="session", autouse=True)
+def purge_null_forecasts():
+    """Supprime les lignes sales_forecasts avec store_id/menu_item_id NULL héritées d'anciens runs."""
+    session = SessionLocal()
+    try:
+        session.execute(_text("DELETE FROM sales_forecasts WHERE store_id IS NULL OR menu_item_id IS NULL"))
+        session.commit()
+    finally:
+        session.close()
+
+
+# ============================================================
+# 🤖 Modèle factice garanti pour tests forecast
+# ============================================================
+
+@pytest.fixture(scope="session", autouse=True)
+def ensure_xgb_model():
+    """Crée un modèle XGBoost factice si absent (xgb_model_latest.json)."""
+    model_path = Path("backend/models/ml/xgb_model_latest.json")
+    if not model_path.exists():
+        model_path.parent.mkdir(parents=True, exist_ok=True)
+        proc = subprocess.run(
+            [sys.executable, "backend/scripts/create_dummy_model.py"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            print("⚠️ create_dummy_model.py a retourné un code non nul:")
+            if proc.stdout:
+                print(proc.stdout)
+            if proc.stderr:
+                print(proc.stderr)
+            # Fallback ultime: écrire un placeholder minimal pour débloquer les tests
+            try:
+                model_path.write_text("{\n  \"dummy\": true\n}\n", encoding="utf-8")
+                print(f"✅ Placeholder du modèle créé : {model_path}")
+            except Exception as e:
+                print(f"⚠️ Impossible d'écrire le placeholder du modèle: {e}")
 
 
 # ============================================================

@@ -7,14 +7,20 @@ Vérifie que le script backend/scripts/run_pipeline.py
 s’exécute sans exception et met à jour pipeline_runs.
 """
 
+import os
 import subprocess
 from sqlalchemy import text
 
 
 def test_pipeline_run_executes(db_session):
     """Exécute le pipeline et vérifie qu'un enregistrement apparaît."""
+    # Chemin absolu vers le script run_pipeline.py
+    script_path = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "scripts", "run_pipeline.py")
+    )
+    
     result = subprocess.run(
-        ["python3", "backend/scripts/run_pipeline.py", "--type", "nightly"],
+        ["python3", script_path, "--type", "nightly"],
         capture_output=True,
         text=True,
     )

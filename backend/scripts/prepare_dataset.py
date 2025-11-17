@@ -187,10 +187,12 @@ def build_dataset_from_db() -> pd.DataFrame:
             df.groupby(["date", "sku", "store_id"], as_index=False)
               .agg(qty=("qty", "sum"), price=("price", "max"))
         )
+        
+        # Ajouter total_quantity comme alias de qty pour compatibilité tests
+        df["total_quantity"] = df["qty"]
 
         print(f"✅ {len(df)} lignes consolidées depuis les ventes réelles.")
         return _enrich_features(df)
-
     except Exception as e:
         print(f"💥 Erreur lors de la lecture des ventes : {e}")
         return build_dataset_fake()

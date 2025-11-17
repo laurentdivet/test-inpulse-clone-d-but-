@@ -1,6 +1,11 @@
 import pytest
+import os
 from sqlalchemy import text
 from services.forecasting import forecast_sales
+
+
+# La fixture ensure_xgb_model dans conftest.py (session scope, autouse)
+# s'occupe déjà de créer le modèle avant tous les tests
 
 
 def test_forecast_sales_returns_list(db):

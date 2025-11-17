@@ -56,8 +56,8 @@ def test_pipeline_run_logged():
             text("SELECT status FROM pipeline_runs ORDER BY id DESC LIMIT 1")
         ).fetchone()
 
-        assert row and row.status == "success", (
-            f"Le dernier run n'a pas le statut 'success' (trouvé={row.status if row else None})"
+        assert row and row.status.upper() == "SUCCESS", (
+            f"Le dernier run n'a pas le statut 'SUCCESS' (trouvé={row.status if row else None})"
         )
 
     finally:

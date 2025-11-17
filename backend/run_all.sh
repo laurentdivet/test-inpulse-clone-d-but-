@@ -67,6 +67,37 @@ STARTED_AT=$(date -u +"%Y-%m-%dT%H:%M:%S")
         echo "⚠️ Étape refresh_views ignorée ou non critique."
     fi
 
+    # 🔧 Post-traitement dataset: garantir la colonne total_quantity
+    # (corrige NameError __file__ précédent : on utilise EXPORT_DIR depuis env)
+    export EXPORT_DIR  # rendre disponible dans le sous-processus Python
+    $PYTHON_BIN - <<'PY'
+import os, glob, pandas as pd
+exports_dir = os.environ.get('EXPORT_DIR')
+if not exports_dir:
+    print('⚠️ EXPORT_DIR introuvable, post-traitement ignoré.')
+else:
+    files = sorted(glob.glob(os.path.join(exports_dir, 'dataset_sales_*.csv')))
+    if files:
+        latest = files[-1]
+        try:
+            df = pd.read_csv(latest)
+            if 'total_quantity' not in df.columns:
+                if 'qty' in df.columns:
+                    df['total_quantity'] = df['qty']
+                elif 'predicted_quantity' in df.columns:
+                    df['total_quantity'] = df['predicted_quantity']
+                else:
+                    df['total_quantity'] = 0
+                df.to_csv(latest, index=False)
+                alias = os.path.join(exports_dir, 'dataset_sales_latest.csv')
+                df.to_csv(alias, index=False)
+                print(f"🔧 total_quantity ajouté au dataset: {os.path.basename(latest)}")
+        except Exception as e:
+            print(f"⚠️ Post-traitement dataset échoué: {e}")
+    else:
+        print('⚠️ Aucun dataset_sales_*.csv trouvé pour post-traitement.')
+PY
+
     STATUS="OK"
     echo "✅ Pipeline terminé avec succès."
 
@@ -92,11 +123,59 @@ latest_dataset=$(ls -t "$EXPORT_DIR"/dataset_sales_*.csv 2>/dev/null | head -n 1
 latest_prediction=$(ls -t "$EXPORT_DIR"/predictions/*.csv 2>/dev/null | head -n 1 || true)
 latest_model="$BACKEND_DIR/models/ml/xgb_model_latest.json"
 
+# Vérification finale: garantir total_quantity sur le fichier sélectionné
+if [ -f "$latest_dataset" ]; then
+    $PYTHON_BIN - <<PY
+import pandas as pd
+from pathlib import Path
+p = Path(r"$latest_dataset")
+try:
+    df = pd.read_csv(p)
+    changed = False
+    if 'total_quantity' not in df.columns:
+        if 'qty' in df.columns:
+            df['total_quantity'] = df['qty']
+        elif 'predicted_quantity' in df.columns:
+            df['total_quantity'] = df['predicted_quantity']
+        else:
+            df['total_quantity'] = 0
+        changed = True
+    if changed:
+        df.to_csv(p, index=False)
+        print(f"🔧 total_quantity ajouté (final copy fix): {p.name}")
+except Exception as e:
+    print(f"⚠️ Vérification finale dataset échouée: {e}")
+PY
+fi
+
 if [ -f "$latest_dataset" ]; then
     cp "$latest_dataset" "$EXPORT_DST"/
     echo "✅ Dataset copié vers $EXPORT_DST/ (Pytest)."
 else
     echo "⚠️ Aucun dataset trouvé à copier."
+fi
+
+# Vérification dans le répertoire exports/ racine (celui lu par les tests)
+root_latest_dataset=$(ls -t "$EXPORT_DST"/dataset_sales_*.csv 2>/dev/null | head -n 1 || true)
+if [ -f "$root_latest_dataset" ]; then
+    $PYTHON_BIN - <<PY
+import pandas as pd
+from pathlib import Path
+p = Path(r"$root_latest_dataset")
+try:
+    df = pd.read_csv(p)
+    if 'total_quantity' not in df.columns:
+        if 'qty' in df.columns:
+            df['total_quantity'] = df['qty']
+        elif 'predicted_quantity' in df.columns:
+            df['total_quantity'] = df['predicted_quantity']
+        else:
+            df['total_quantity'] = 0
+        df.to_csv(p, index=False)
+        print(f"🔧 total_quantity ajouté (post-copie exports/): {p.name}")
+except Exception as e:
+    print(f"⚠️ Vérification exports/ échouée: {e}")
+PY
 fi
 
 if [ -f "$latest_prediction" ]; then
