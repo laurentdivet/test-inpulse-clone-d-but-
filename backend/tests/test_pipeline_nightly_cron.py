@@ -17,32 +17,20 @@ import os
 import subprocess
 import time
 from sqlalchemy import select
-from sqlalchemy.orm import Session, noload
+from sqlalchemy.orm import noload
 
-from backend.db import get_engine
 from backend.models.pipeline_run import PipelineRun
 from backend.models.sales_forecast import SalesForecast
 from backend.models.forecast_detail import ForecastDetail
 
 
 # ============================================================
-# ⚙️ Configuration et setup
-# ============================================================
-
-def get_session():
-    """Crée une session SQLAlchemy connectée à la base de test."""
-    test_db = os.getenv("DB_NAME_TEST", "inpulse_test")
-    engine = get_engine(database=test_db)
-    return Session(engine)
-
-
-# ============================================================
 # 🧩 Test principal
 # ============================================================
 
-def test_pipeline_nightly_cron(monkeypatch):
+def test_pipeline_nightly_cron(db, monkeypatch):
     """
-    Teste l’exécution complète du pipeline nightly.
+    Teste l'exécution complète du pipeline nightly.
     Vérifie que les entités principales sont créées.
     """
 
@@ -50,7 +38,6 @@ def test_pipeline_nightly_cron(monkeypatch):
 
     # Préparer l'environnement
     os.environ["PREDICT_INSERT_DB"] = "true"
-    os.environ["DB_NAME"] = os.getenv("DB_NAME_TEST", "inpulse_test")
 
     # Chemin absolu vers le script run_pipeline.py
     script_path = os.path.abspath(
@@ -79,7 +66,7 @@ def test_pipeline_nightly_cron(monkeypatch):
     time.sleep(1)
 
     # Vérifier les entités créées
-    session = get_session()
+    session = db
 
     # --- PipelineRun ---
     # ⚠️ On évite le chargement automatique de alerts (table alert_logs absente dans inpulse_test)

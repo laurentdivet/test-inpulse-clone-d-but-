@@ -76,14 +76,19 @@ def purge_null_forecasts():
 @pytest.fixture(scope="session", autouse=True)
 def ensure_xgb_model():
     """Crée un modèle XGBoost factice si absent (xgb_model_latest.json)."""
-    model_path = Path("backend/models/ml/xgb_model_latest.json")
+    # Utiliser le chemin absolu depuis ROOT_DIR/backend
+    backend_dir = os.path.join(ROOT_DIR, "backend")
+    model_path = Path(backend_dir) / "models" / "ml" / "xgb_model_latest.json"
+    script_path = Path(backend_dir) / "scripts" / "create_dummy_model.py"
+    
     if not model_path.exists():
         model_path.parent.mkdir(parents=True, exist_ok=True)
         proc = subprocess.run(
-            [sys.executable, "backend/scripts/create_dummy_model.py"],
+            [sys.executable, str(script_path)],
             check=False,
             capture_output=True,
             text=True,
+            cwd=backend_dir,
         )
         if proc.returncode != 0:
             print("⚠️ create_dummy_model.py a retourné un code non nul:")

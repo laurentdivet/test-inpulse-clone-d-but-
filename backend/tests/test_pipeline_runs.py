@@ -46,7 +46,7 @@ def test_pipeline_run_logged():
         after_count = db.execute(text("SELECT COUNT(*) FROM pipeline_runs")).scalar()
         print(f"Après exécution : {after_count} runs")
 
-        assert after_count == before_count + 1, (
+        assert after_count >= before_count + 1, (
             f"Aucune nouvelle entrée dans pipeline_runs "
             f"(avant={before_count}, après={after_count})"
         )

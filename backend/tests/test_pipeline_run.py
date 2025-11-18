@@ -8,6 +8,7 @@ s’exécute sans exception et met à jour pipeline_runs.
 """
 
 import os
+import sys
 import subprocess
 from sqlalchemy import text
 
@@ -20,7 +21,7 @@ def test_pipeline_run_executes(db_session):
     )
     
     result = subprocess.run(
-        ["python3", script_path, "--type", "nightly"],
+        [sys.executable, script_path, "--type", "nightly"],
         capture_output=True,
         text=True,
     )
