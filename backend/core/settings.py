@@ -6,32 +6,24 @@ import os
 class Settings(BaseSettings):
     """
     Configuration centrale Délice'Go / Inpulse-AI Clone.
-    Toutes les variables présentes dans .env sont déclarées ici,
-    sinon Pydantic bloque l'application ("extra inputs not permitted").
+    Ne charge PLUS automatiquement .env.
+    Les variables exportées dans le shell PRENNENT PRIORITÉ.
     """
 
-    # ==========================================================
-    # 🌍 ENVIRONNEMENT
-    # ==========================================================
+    # ENV
     APP_NAME: str = "DeliceGo API"
-    ENVIRONMENT: str = "development"   # development | production | test
+    ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development")
     DEBUG: bool = False
 
-    # ==========================================================
-    # 🔐 JWT
-    # ==========================================================
+    # JWT
     JWT_SECRET: str = "supersecret"
     JWT_ALG: str = "HS256"
     TOKEN_TTL_MIN: int = 60
 
-    # ==========================================================
-    # 🔏 EXPORTS
-    # ==========================================================
+    # EXPORT
     EXPORT_SIGNING_KEY: str = "export_secret"
 
-    # ==========================================================
-    # ⚙️ BASE DE DONNÉES
-    # ==========================================================
+    # DB
     DB_USER: str = "inpulse"
     DB_PASSWORD: str = ""
     DB_HOST: str = "localhost"
@@ -40,12 +32,10 @@ class Settings(BaseSettings):
     DB_NAME_TEST: str = "inpulse_test"
 
     DATABASE_URL: str | None = None
-    DATABASE_URL_LOCAL: str | None = None
     DATABASE_URL_TEST: str | None = None
+    DATABASE_URL_LOCAL: str | None = None
 
-    # ==========================================================
-    # 🔁 PIPELINE & ML
-    # ==========================================================
+    # ML / PIPELINE
     UPSERT_DB: bool = False
     PREDICT_INSERT_DB: bool = False
     PIPELINE_MODE: str | None = None
@@ -53,103 +43,64 @@ class Settings(BaseSettings):
     TRAIN_TARGET: str = "qty"
     MODEL_DIR: str = "backend/models/ml"
 
-    # ==========================================================
-    # ☁️ OPENWEATHER
-    # ==========================================================
+    # WEATHER
     OPENWEATHER_API_KEY: str | None = None
     OPENWEATHER_CITY: str | None = None
     OPENWEATHER_UNITS: str = "metric"
 
-    WEATHER_LOCATION: str | None = None
-    WEATHER_UNITS: str = "metric"
-    WEATHER_LANG: str = "fr"
-
-    # ==========================================================
-    # 🕒 SCHEDULER
-    # ==========================================================
+    # SCHEDULER
     SCHEDULE_HOUR: int = 3
     SCHEDULE_MINUTE: int = 0
     SCHEDULE_MODE: str = "auto"
 
-    # ==========================================================
-    # 📢 NOTIFICATIONS
-    # ==========================================================
+    # ALERTING
     SLACK_WEBHOOK_URL: str | None = None
     DISCORD_WEBHOOK_URL: str | None = None
 
     ADMIN_EMAIL: str | None = None
     ALERT_EMAILS: str | None = None
 
-    # SMTP
     SMTP_USER: str | None = None
     SMTP_PASS: str | None = None
     SMTP_SERVER: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
 
-    # ==========================================================
-    # 🛠️ DOCKER / ENV
-    # ==========================================================
-    PYTHONUNBUFFERED: int = 1
-    TZ: str = "Europe/Paris"
+    # INTERNAL
     PORT: int = 8000
-    UID: int = 1000
-    GID: int = 1000
-    MEILI_MASTER_KEY: str | None = None
-    ENVIRONMENT: str = "production"
-
-    # ==========================================================
-    # 📁 CHEMINS INTERNES
-    # ==========================================================
+    TZ: str = "Europe/Paris"
     EXPORTS_DIR: str = "backend/exports"
-    FORCE_FAKE_DATA: bool = False
     LOGS_DIR: str = "backend/logs"
     TEMP_DIR: str = "backend/tmp"
-
-    # Redis
+    FORCE_FAKE_DATA: bool = False
     REDIS_URL: str | None = None
 
-    # ==========================================================
-    # 🔧 CONFIG Pydantic
-    # ==========================================================
     class Config:
-        # Chercher .env à la racine du projet (un niveau au-dessus de backend/)
-        env_file = os.path.join(os.path.dirname(__file__), "../..", ".env")
-        extra = "allow"   # IMPORTANT : accepte les variables inconnues si besoin
+        # Charger .env depuis backend/ pour les tests locaux
+        env_file = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env")
         env_file_encoding = "utf-8"
+        extra = "ignore"
 
-    # ==========================================================
-    # 🗄️ URL Base de données automatique
-    # ==========================================================
     @property
     def SQLALCHEMY_DATABASE_URI(self) -> str:
 
-        # Mode test
+        # Mode test explicite
         if os.getenv("ENVIRONMENT") == "test" or self.ENVIRONMENT == "test":
             if self.DATABASE_URL_TEST:
                 return self.DATABASE_URL_TEST
-            return (
-                f"mysql+pymysql://{self.DB_USER}:{self.DB_PASSWORD}"
-                f"@localhost:{self.DB_PORT}/{self.DB_NAME_TEST}"
-            )
+            return f"mysql+pymysql://{self.DB_USER}:{self.DB_PASSWORD}@localhost:{self.DB_PORT}/{self.DB_NAME_TEST}"
 
-        # Production (Docker)
+        # Production / Docker
         if self.ENVIRONMENT == "production":
             if self.DATABASE_URL:
                 return self.DATABASE_URL
-            return (
-                f"mysql+pymysql://{self.DB_USER}:{self.DB_PASSWORD}"
-                f"@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
-            )
+            return f"mysql+pymysql://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
 
         # Développement local
         if self.DATABASE_URL_LOCAL:
             return self.DATABASE_URL_LOCAL
 
-        # Fallback local
-        return (
-            f"mysql+pymysql://{self.DB_USER}:{self.DB_PASSWORD}"
-            f"@localhost:{self.DB_PORT}/{self.DB_NAME}"
-        )
+        # Fallback local dev
+        return f"mysql+pymysql://{self.DB_USER}:{self.DB_PASSWORD}@localhost:{self.DB_PORT}/{self.DB_NAME}"
 
 
 @lru_cache()

@@ -27,10 +27,13 @@ from __future__ import annotations
 import logging
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.orm import declarative_base, sessionmaker, Session
+from sqlalchemy.orm import sessionmaker, Session
 
 # ⭐ Import correct de settings (selon ta vraie structure)
 from backend.core.settings import settings
+
+# ⭐ Import de la Base unique depuis database.py (où tous les modèles l'importent aussi)
+from backend.core.database import Base
 
 
 logger = logging.getLogger(__name__)
@@ -57,10 +60,11 @@ engine = create_engine(
 
 
 # ============================================================
-# 🧱 Base ORM commune (la seule et unique !)
+# 🧱 Base ORM commune (importée depuis backend.core.database)
 # ============================================================
-
-Base = declarative_base()
+# La Base est définie dans backend/core/database.py et importée ci-dessus
+# Tous les modèles l'importent depuis le même endroit pour garantir
+# qu'il n'y ait qu'une seule instance de Base.metadata
 
 
 # ============================================================

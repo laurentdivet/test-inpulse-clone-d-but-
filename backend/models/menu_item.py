@@ -140,9 +140,9 @@ class MenuItem(Base):
 
     recipe: Mapped["Recipe | None"] = relationship(
         "Recipe",
-        back_populates="menu_item",
         lazy="selectin",
         uselist=False,
+        foreign_keys=[recipe_id],
     )
 
     supplier: Mapped["Supplier | None"] = relationship(

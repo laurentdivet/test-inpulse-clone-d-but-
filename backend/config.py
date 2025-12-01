@@ -2,96 +2,108 @@
 # -*- coding: utf-8 -*-
 """
 ============================================================
-⚙️ Configuration Environnement – Délice’Go v13.4 Stable ✅
+⚙️ Configuration Environnement – Délice’Go v15.x Stable
 ------------------------------------------------------------
-Charge les variables d'environnement (.env) et gère les
-connexions DB avec fallback automatique (local / Docker).
-Compatible avec FastAPI + SQLAlchemy 2.x.
+Charge les variables d'environnement et fournit une interface
+unique pour la configuration du backend.
+Compatible :
+ - FastAPI
+ - SQLAlchemy 2.x
+ - Alembic
+ - Scripts pipeline
 ============================================================
 """
 
 import os
 from pathlib import Path
 from dotenv import load_dotenv
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
 
 # ============================================================
-# 🌍 Chargement du fichier .env
+# 🌍 Chargement explicite du .env (si présent)
 # ============================================================
 
-def load_env(env_path: str = ".env") -> None:
-    """Charge le fichier .env si présent dans le projet."""
-    env_file = Path(env_path)
-    if env_file.exists():
-        load_dotenv(env_file)
-        print(f"🔎 Variables d’environnement chargées depuis : {env_file.resolve()}")
-    else:
-        print("⚠️ Fichier .env introuvable, les variables système seront utilisées.")
+def load_env():
+    """
+    Charge backend/.env ou projet/.env si présent.
+    Ne génère aucun print (important pour Alembic).
+    """
+    backend_env = Path(__file__).resolve().parent / ".env"
+    project_env = Path(__file__).resolve().parents[1] / ".env"
+
+    if backend_env.exists():
+        load_dotenv(backend_env, override=False)
+    elif project_env.exists():
+        load_dotenv(project_env, override=False)
 
 
-# ============================================================
-# 🧠 Lecture des variables essentielles
-# ============================================================
-
-def get_database_url() -> str:
-    """Retourne l’URL de connexion MySQL avec fallback sur localhost."""
-    db_url = os.getenv("DATABASE_URL")
-
-    if not db_url:
-        print("⚠️ DATABASE_URL manquant → génération d’une URL par défaut.")
-        db_user = os.getenv("DB_USER", "inpulse")
-        db_pass = os.getenv("DB_PASSWORD", "")
-        db_host = os.getenv("DB_HOST", "127.0.0.1")
-        db_port = os.getenv("DB_PORT", "3306")
-        db_name = os.getenv("DB_NAME", "inpulse")
-        db_url = f"mysql+pymysql://{db_user}:{db_pass}@{db_host}:{db_port}/{db_name}"
-
-    return db_url
+# Charger l'environnement avant lecture des settings
+load_env()
 
 
 # ============================================================
-# 🔐 Paramètres JWT / Application
+# 🔧 Construction propre de DATABASE_URL
+# ============================================================
+
+def build_database_url() -> str:
+    """
+    Priorité totale :
+    1️⃣ DATABASE_URL depuis les variables d’environnement (export shell)
+    2️⃣ DATABASE_URL du .env
+    3️⃣ Fallback local complet
+    """
+
+    # 1. ENV SYSTEME (export DATABASE_URL=...)
+    env_url = os.getenv("DATABASE_URL")
+    if env_url:
+        return env_url
+
+    # 2. .env fournit une URL
+    env_url_file = os.getenv("DATABASE_URL")
+    if env_url_file:
+        return env_url_file
+
+    # 3. Fallback localhost (sécurisé)
+    user = os.getenv("DB_USER", "inpulse")
+    password = os.getenv("DB_PASSWORD", "")
+    host = os.getenv("DB_HOST", "127.0.0.1")
+    port = os.getenv("DB_PORT", "3306")
+    name = os.getenv("DB_NAME", "inpulse")
+
+    return f"mysql+pymysql://{user}:{password}@{host}:{port}/{name}"
+
+
+# ============================================================
+# 🧠 Settings globaux backend
 # ============================================================
 
 class Settings:
-    """Paramètres globaux du backend Délice'Go."""
+    """Objet de configuration central."""
 
-    # JWT & Sécurité
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "change-me-dev-secret")  # Harmonisé avec core/config.py
+    # Sécurité
+    SECRET_KEY: str = os.getenv("SECRET_KEY", "change-me-dev-secret")
     ALGORITHM: str = os.getenv("ALGORITHM", "HS256")
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))  # 24h
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
 
     # Environnement
     ENV: str = os.getenv("ENV", "development")
     DEBUG: bool = os.getenv("DEBUG", "False").lower() == "true"
 
     # Base de données
-    DATABASE_URL: str = get_database_url()
+    DATABASE_URL: str = build_database_url()
 
 
-# Instance globale des paramètres
+# Singleton Settings global
 settings = Settings()
 
 
 # ============================================================
-# 🧩 Initialisation SQLAlchemy
+# NOTE IMPORTANTE
+# Ce module NE crée plus engine / SessionLocal.
+# backend/core/database.py est le seul responsable de :
+#   - Base
+#   - engine
+#   - SessionLocal
+#
+# Cela supprime tous les circular imports.
 # ============================================================
-
-load_env()
-DATABASE_URL = settings.DATABASE_URL
-
-try:
-    engine = create_engine(DATABASE_URL, pool_pre_ping=True, pool_recycle=3600)
-    SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
-
-    # Sécurise l’affichage du mot de passe
-    safe_url = DATABASE_URL.replace(settings.SECRET_KEY, "***") if "@" not in DATABASE_URL else "mysql://***"
-    print(f"✅ Connexion à la base réussie : {safe_url}")
-
-except Exception as e:
-    print("❌ Erreur de connexion à la base de données :")
-    print(f"   {e}")
-    SessionLocal = None
-    engine = None

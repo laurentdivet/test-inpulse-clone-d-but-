@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from backend.models.store import Store
     from backend.models.purchase import Purchase
     from backend.models.alert_log import AlertLog
+    from backend.models.reception_detail import ReceptionDetail
 
 
 class SupplierOrder(Base):
@@ -176,6 +177,14 @@ class SupplierOrder(Base):
         lazy="selectin",
         cascade="save-update, merge",
         doc="Alertes liées à cette commande (pipeline).",
+    )
+
+    reception_details: Mapped[list["ReceptionDetail"]] = relationship(
+        "ReceptionDetail",
+        back_populates="supplier_order",
+        lazy="selectin",
+        cascade="all, delete-orphan",
+        doc="Détails de réception de marchandise pour cette commande.",
     )
 
     # ============================================================

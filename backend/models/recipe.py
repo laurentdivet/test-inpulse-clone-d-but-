@@ -98,13 +98,21 @@ class Recipe(Base):
     # Relations ORM
     # ============================================================
 
-    menu_item: Mapped["MenuItem | None"] = relationship(
-        "MenuItem",
-        back_populates="recipe",
-        lazy="selectin",
-        uselist=False,
-        doc="Produit vendable associé (1:1).",
+    # Foreign key vers `menu_items` pour permettre l'instanciation
+    # via `menu_item_id` (utilisé par les fixtures/tests).
+    menu_item_id: Mapped[int | None] = mapped_column(
+        mysql.BIGINT(unsigned=True),
+        sa.ForeignKey("menu_items.id", ondelete="CASCADE", onupdate="CASCADE"),
+        nullable=True,
+        index=True,
+        comment="FK vers menu_items.id",
     )
+
+    # NOTE: keep `menu_item_id` column for lookups, but do NOT define a
+    # relationship here because `MenuItem` already has a `recipe` relationship
+    # that references `recipes.id`. Defining relationships on both sides with
+    # reciprocal foreign keys creates a direction/ambiguity issue during
+    # mapper configuration. Access related MenuItem via queries when needed.
 
     recipe_ingredients: Mapped[list["RecipeIngredient"]] = relationship(
         "RecipeIngredient",
@@ -147,8 +155,8 @@ class Recipe(Base):
             "id": self.id,
             "name": self.name,
             "description": self.description,
-            "menu_item_id": getattr(self.menu_item, "id", None),
-            "menu_item_name": getattr(self.menu_item, "name", None),
+            "menu_item_id": self.menu_item_id,
+            "menu_item_name": None,
             "ingredient_count": self.ingredient_count(),
             "total_cost": float(self.total_cost() or 0.0),
             "average_ingredient_cost": self.average_ingredient_cost(),

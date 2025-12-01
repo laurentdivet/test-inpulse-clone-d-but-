@@ -43,6 +43,7 @@ from backend.models.stock_movement import StockMovement
 from backend.models.supplier import Supplier
 from backend.models.supplier_item import SupplierItem
 from backend.models.supplier_order import SupplierOrder
+from backend.models.reception_detail import ReceptionDetail
 from backend.models.purchase import Purchase
 
 # ============================================================
@@ -114,7 +115,7 @@ __all__ = [
     "InventoryItem", "InventoryAuditLog", "StockMovement",
 
     # Suppliers
-    "Supplier", "SupplierItem", "SupplierOrder", "Purchase",
+    "Supplier", "SupplierItem", "SupplierOrder", "ReceptionDetail", "Purchase",
 
     # Menu & recipes
     "MenuItem", "Ingredient", "Recipe", "RecipeIngredient",

@@ -138,6 +138,24 @@ except Exception as e:
     logger.exception("💥 Échec import router interne customer_orders_routes : %s", e)
     customer_orders_internal = None  # type: ignore
 
+# 🔒 Autres routers internes (inventory, stores, monitoring, purchases, notifications...)
+try:
+    from backend.api.internal.routers import (
+        inventory_management,
+        stores_dashboard,
+        model_quality,
+        purchases_workflow,
+        notifications,
+        suppliers_dashboard,
+        reports,
+        users_management,
+    )
+    logger.info("✅ Routers internes additionnels importés.")
+except Exception as e:
+    logger.exception("💥 Échec import routers internes additionnels : %s", e)
+    inventory_management = stores_dashboard = model_quality = None  # type: ignore
+    purchases_workflow = notifications = suppliers_dashboard = reports = users_management = None  # type: ignore
+
 # 🔑 Auth router
 try:
     from backend.routes import auth  # doit exposer `router`
@@ -179,6 +197,24 @@ if customer_orders_internal:
     logger.info("🔒 Router interne monté sur /api/internal/customer-orders")
 else:
     logger.warning("⚠️ Aucun router interne 'customer_orders_routes' monté.")
+
+# Monter les autres routers internes si présents (leurs modules définissent déjà le `prefix`)
+for mod in (
+    inventory_management,
+    stores_dashboard,
+    model_quality,
+    purchases_workflow,
+    notifications,
+    suppliers_dashboard,
+    reports,
+    users_management,
+):
+    if mod:
+        try:
+            app.include_router(mod.router)
+            logger.info("🔒 Router interne monté: %s", getattr(mod, "__name__", str(mod)))
+        except Exception as e:
+            logger.exception("⚠️ Échec montage router interne %s : %s", getattr(mod, "__name__", str(mod)), e)
 
 if HAS_AUTH:
     app.include_router(auth.router)
