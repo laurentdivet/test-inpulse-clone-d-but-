@@ -37,7 +37,8 @@ ADMIN_EMAIL="laurentdivet@icloud.com"
 MAIL_SUBJECT="📊 Rapport CRON Délice’Go — ${DATE_TODAY}"
 
 # Slack ou Discord Webhook
-WEBHOOK_URL="https://hooks.slack.com/services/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"
+WEBHOOK_URL="${WEBHOOK_URL:-}"
+
 # Pour Discord, remplacer par :
 # WEBHOOK_URL="https://discord.com/api/webhooks/TON_ID/TON_TOKEN"
 
